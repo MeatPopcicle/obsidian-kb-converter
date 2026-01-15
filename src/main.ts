@@ -3,6 +3,7 @@ import { KBConverterSettings, DEFAULT_SETTINGS, KBConverterSettingTab } from './
 import { parseMarkdown } from './parsers/markdown-parser';
 import { DocxGenerator } from './generators/docx-generator';
 import { VaultImageResolver } from './utils/image-resolver';
+import { TranscludeResolver } from './utils/transclude-resolver';
 import { DocxToMdConverter } from './converters/docx-to-md';
 import { Logger } from './utils/logger';
 import { DocxView, DOCX_VIEW_TYPE } from './views/docx-view';
@@ -112,16 +113,21 @@ export default class KBConverterPlugin extends Plugin {
 		try {
 			// Read markdown content
 			this.logger.debug('Reading markdown content...');
-			const content = await this.app.vault.read(file);
+			let content = await this.app.vault.read(file);
 			this.logger.debug(`Content length: ${content.length} chars`);
 
-			// 1. Parse markdown with remark (includes callout transformation and frontmatter extraction)
+			// 1. Resolve transcludes (![[note]] and ![[note#section]])
+			const transcludeResolver = new TranscludeResolver(this.app);
+			content = await transcludeResolver.resolve(content, file);
+			this.logger.debug(`Content after transclude resolution: ${content.length} chars`);
+
+			// 2. Parse markdown with remark (includes callout transformation and frontmatter extraction)
 			const { ast, frontmatter } = parseMarkdown(content, {
 				removeWikiLinks: this.settings.wikiLinkBehavior === 'remove',
 				convertWikiLinksToText: this.settings.wikiLinkBehavior === 'convert-to-text'
 			});
 
-			// 2. Generate DOCX with frontmatter sections
+			// 3. Generate DOCX with frontmatter sections
 			const imageResolver = new VaultImageResolver(this.app);
 			const generator = new DocxGenerator(this.settings, imageResolver);
 
@@ -135,7 +141,7 @@ export default class KBConverterPlugin extends Plugin {
 
 			const docxBuffer = await generator.generate(ast, generateOptions);
 
-			// 3. Determine output path
+			// 4. Determine output path
 			let outputPath: string;
 			if (this.settings.outputDirectory === 'custom' && this.settings.customOutputPath) {
 				const outputDir = this.settings.customOutputPath;
@@ -150,7 +156,7 @@ export default class KBConverterPlugin extends Plugin {
 				outputPath = folder ? `${folder}/${file.basename}.docx` : `${file.basename}.docx`;
 			}
 
-			// 4. Save the DOCX file
+			// 5. Save the DOCX file
 			await this.app.vault.adapter.writeBinary(outputPath, Buffer.from(docxBuffer));
 
 			new Notice(`Exported to ${outputPath}`);
