@@ -115,16 +115,25 @@ export default class KBConverterPlugin extends Plugin {
 			const content = await this.app.vault.read(file);
 			this.logger.debug(`Content length: ${content.length} chars`);
 
-			// 1. Parse markdown with remark (includes callout transformation)
-			const ast = parseMarkdown(content, {
+			// 1. Parse markdown with remark (includes callout transformation and frontmatter extraction)
+			const { ast, frontmatter } = parseMarkdown(content, {
 				removeWikiLinks: this.settings.wikiLinkBehavior === 'remove',
 				convertWikiLinksToText: this.settings.wikiLinkBehavior === 'convert-to-text'
 			});
 
-			// 2. Generate DOCX
+			// 2. Generate DOCX with frontmatter sections
 			const imageResolver = new VaultImageResolver(this.app);
 			const generator = new DocxGenerator(this.settings, imageResolver);
-			const docxBuffer = await generator.generate(ast);
+
+			// Build generate options
+			const generateOptions: { frontmatter?: Record<string, unknown>; stripBodyHeader?: boolean } = {};
+			if (this.settings.frontmatterExport?.enabled && frontmatter) {
+				generateOptions.frontmatter = frontmatter;
+				generateOptions.stripBodyHeader = this.settings.frontmatterExport.stripDuplicateHeader;
+				this.logger.debug('Frontmatter detected:', frontmatter);
+			}
+
+			const docxBuffer = await generator.generate(ast, generateOptions);
 
 			// 3. Determine output path
 			let outputPath: string;

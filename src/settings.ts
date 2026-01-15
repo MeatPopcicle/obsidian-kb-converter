@@ -51,6 +51,11 @@ export interface ImportSettings {
 	};
 }
 
+export interface FrontmatterExportSettings {
+	enabled: boolean;
+	stripDuplicateHeader: boolean;
+}
+
 export interface KBConverterSettings {
 	// Output preferences (export)
 	outputDirectory: 'same' | 'custom';
@@ -58,6 +63,9 @@ export interface KBConverterSettings {
 
 	// Import preferences
 	importSettings: ImportSettings;
+
+	// Frontmatter export settings
+	frontmatterExport: FrontmatterExportSettings;
 
 	// Callout styling
 	calloutStyles: {
@@ -100,6 +108,11 @@ export const DEFAULT_SETTINGS: KBConverterSettings = {
 			procedure: 'TPL - Procedure.md',
 			runbook: 'TPL - Runbook.md'
 		}
+	},
+
+	frontmatterExport: {
+		enabled: true,
+		stripDuplicateHeader: true
 	},
 
 	calloutStyles: {

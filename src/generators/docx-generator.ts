@@ -43,9 +43,16 @@ import { KBConverterSettings } from '../settings';
 import { createCalloutParagraphs } from './callout-styles';
 import { createStyledTable } from './table-styles';
 import { createCodeBlock } from './code-styles';
+import { createFrontmatterSections } from './frontmatter-sections';
 
 export interface ImageResolver {
 	resolve(filename: string): Promise<{ buffer: ArrayBuffer; width?: number; height?: number } | null>;
+}
+
+export interface GenerateOptions {
+	frontmatter?: Record<string, unknown>;
+	stripBodyHeader?: boolean;
+	customFieldOrder?: string[];
 }
 
 export class DocxGenerator {
@@ -61,12 +68,42 @@ export class DocxGenerator {
 		this.imageResolver = imageResolver;
 	}
 
-	async generate(ast: Root): Promise<ArrayBuffer> {
+	async generate(ast: Root, options: GenerateOptions = {}): Promise<ArrayBuffer> {
 		this.children = [];
 		this.skipNextList = false;
 
-		// Process all top-level nodes
-		for (const node of ast.children) {
+		// 1. Generate frontmatter sections first (if provided)
+		if (options.frontmatter) {
+			const frontmatterParagraphs = createFrontmatterSections(
+				options.frontmatter,
+				options.customFieldOrder
+			);
+			this.children.push(...frontmatterParagraphs);
+		}
+
+		// 2. Strip first H1 heading from body (title comes from frontmatter)
+		let nodesToProcess = ast.children;
+		if (options.stripBodyHeader && options.frontmatter) {
+			nodesToProcess = this.stripFirstH1(ast.children);
+
+			// 3. Insert "Step-by-Step" heading before body content
+			this.children.push(new Paragraph({
+				heading: HeadingLevel.HEADING_2,
+				children: [
+					new TextRun({
+						text: 'Step-by-Step',
+						font: COMPANY_STYLES.bodyFont,
+						size: COMPANY_STYLES.heading2Size,
+						bold: true,
+						color: COMPANY_STYLES.headingColor
+					})
+				],
+				spacing: { before: 240, after: 120 }
+			}));
+		}
+
+		// 4. Process body content
+		for (const node of nodesToProcess) {
 			await this.processNode(node);
 		}
 
@@ -259,6 +296,20 @@ export class DocxGenerator {
 			}
 		}
 		return text;
+	}
+
+	/**
+	 * Remove first H1 heading from body content
+	 * The title comes from frontmatter, so body H1 is stripped and replaced with "Step-by-Step"
+	 */
+	private stripFirstH1(children: Content[]): Content[] {
+		if (children.length === 0) return children;
+
+		const firstNode = children[0];
+		if (firstNode.type === 'heading' && (firstNode as Heading).depth === 1) {
+			return children.slice(1);
+		}
+		return children;
 	}
 
 	private async createParagraph(node: MdParagraph): Promise<Paragraph> {
