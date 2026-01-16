@@ -1,4 +1,4 @@
-import { App, Notice, Plugin, TFile, TFolder, normalizePath } from 'obsidian';
+import { App, Modal, Notice, Plugin, TFile, TFolder, normalizePath } from 'obsidian';
 import { KBConverterSettings, DEFAULT_SETTINGS, KBConverterSettingTab } from './settings';
 import { parseMarkdown } from './parsers/markdown-parser';
 import { DocxGenerator } from './generators/docx-generator';
@@ -132,11 +132,21 @@ export default class KBConverterPlugin extends Plugin {
 			const generator = new DocxGenerator(this.settings, imageResolver);
 
 			// Build generate options
-			const generateOptions: { frontmatter?: Record<string, unknown>; stripBodyHeader?: boolean } = {};
+			const generateOptions: {
+				frontmatter?: Record<string, unknown>;
+				stripBodyHeader?: boolean;
+				generateTableOfContents?: boolean;
+			} = {};
+
 			if (this.settings.frontmatterExport?.enabled && frontmatter) {
 				generateOptions.frontmatter = frontmatter;
 				generateOptions.stripBodyHeader = this.settings.frontmatterExport.stripDuplicateHeader;
 				this.logger.debug('Frontmatter detected:', frontmatter);
+			}
+
+			// Add TOC if enabled
+			if (this.settings.frontmatterExport?.generateTableOfContents) {
+				generateOptions.generateTableOfContents = true;
 			}
 
 			const docxBuffer = await generator.generate(ast, generateOptions);
@@ -156,10 +166,24 @@ export default class KBConverterPlugin extends Plugin {
 				outputPath = folder ? `${folder}/${file.basename}.docx` : `${file.basename}.docx`;
 			}
 
-			// 5. Save the DOCX file
-			await this.app.vault.adapter.writeBinary(outputPath, Buffer.from(docxBuffer));
+			// 5. Check if file exists and prompt for overwrite
+			const fileExists = await this.app.vault.adapter.exists(outputPath);
 
-			new Notice(`Exported to ${outputPath}`);
+			const saveFile = async () => {
+				await this.app.vault.adapter.writeBinary(outputPath, Buffer.from(docxBuffer));
+				new Notice(`Exported to ${outputPath}`);
+			};
+
+			if (fileExists) {
+				new ConfirmModal(
+					this.app,
+					`File "${outputPath}" already exists. Overwrite?`,
+					saveFile,
+					() => new Notice('Export cancelled')
+				).open();
+			} else {
+				await saveFile();
+			}
 
 		} catch (error) {
 			console.error('Export failed:', error);
@@ -572,5 +596,47 @@ export default class KBConverterPlugin extends Plugin {
 		content = content.replace(/\n{3,}/g, '\n\n');
 
 		return content;
+	}
+}
+
+/**
+ * Simple confirmation modal for overwrite prompts
+ */
+class ConfirmModal extends Modal {
+	private message: string;
+	private onConfirm: () => void;
+	private onCancel: () => void;
+
+	constructor(app: App, message: string, onConfirm: () => void, onCancel: () => void) {
+		super(app);
+		this.message = message;
+		this.onConfirm = onConfirm;
+		this.onCancel = onCancel;
+	}
+
+	onOpen() {
+		const { contentEl } = this;
+		contentEl.createEl('p', { text: this.message });
+
+		const buttonContainer = contentEl.createDiv({ cls: 'modal-button-container' });
+
+		buttonContainer.createEl('button', { text: 'Cancel' })
+			.addEventListener('click', () => {
+				this.close();
+				this.onCancel();
+			});
+
+		const confirmBtn = buttonContainer.createEl('button', {
+			text: 'Overwrite',
+			cls: 'mod-warning'
+		});
+		confirmBtn.addEventListener('click', () => {
+			this.close();
+			this.onConfirm();
+		});
+	}
+
+	onClose() {
+		this.contentEl.empty();
 	}
 }

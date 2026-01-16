@@ -54,6 +54,7 @@ export interface ImportSettings {
 export interface FrontmatterExportSettings {
 	enabled: boolean;
 	stripDuplicateHeader: boolean;
+	generateTableOfContents: boolean;
 }
 
 export interface KBConverterSettings {
@@ -112,7 +113,8 @@ export const DEFAULT_SETTINGS: KBConverterSettings = {
 
 	frontmatterExport: {
 		enabled: true,
-		stripDuplicateHeader: true
+		stripDuplicateHeader: true,
+		generateTableOfContents: false
 	},
 
 	calloutStyles: {
@@ -222,6 +224,19 @@ export class KBConverterSettingTab extends PluginSettingTab {
 					.setValue(this.plugin.settings.wikiLinkBehavior)
 					.onChange(async (value: 'remove' | 'convert-to-text') => {
 						this.plugin.settings.wikiLinkBehavior = value;
+						await this.plugin.saveSettings();
+					});
+			});
+
+		// Table of Contents
+		new Setting(containerEl)
+			.setName('Generate Table of Contents')
+			.setDesc('Automatically insert a Table of Contents after the title when exporting')
+			.addToggle(toggle => {
+				toggle
+					.setValue(this.plugin.settings.frontmatterExport.generateTableOfContents)
+					.onChange(async (value) => {
+						this.plugin.settings.frontmatterExport.generateTableOfContents = value;
 						await this.plugin.saveSettings();
 					});
 			});

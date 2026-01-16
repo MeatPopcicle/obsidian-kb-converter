@@ -95,32 +95,49 @@ export interface FrontmatterFieldConfig {
 /**
  * Field configuration for document types
  * Defines order and rendering of frontmatter sections
+ * Split into "before body" and "after body" sections
  */
-export const DOCUMENT_FIELD_CONFIGS: Record<string, FrontmatterFieldConfig[]> = {
-	howto: [
-		{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'paragraph' },
-		{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'scope' },
-		{ key: 'prerequisites', label: 'Prerequisites', headingLevel: 2, renderType: 'bullets' },
-		{ key: 'dependencies', label: 'Dependencies', headingLevel: 2, renderType: 'links' },
-		{ key: 'related_documents', label: 'Related Documents', headingLevel: 2, renderType: 'links' },
-	],
-	procedure: [
-		{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'paragraph' },
-		{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'scope' },
-		{ key: 'prerequisites', label: 'Prerequisites', headingLevel: 2, renderType: 'bullets' },
-		{ key: 'dependencies', label: 'Dependencies', headingLevel: 2, renderType: 'links' },
-		{ key: 'related_documents', label: 'Related Documents', headingLevel: 2, renderType: 'links' },
-	],
-	faq: [
-		{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'paragraph' },
-		{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'scope' },
-		{ key: 'related_documents', label: 'Related Documents', headingLevel: 2, renderType: 'links' },
-	],
-	runbook: [
-		{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'paragraph' },
-		{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'scope' },
-		{ key: 'prerequisites', label: 'Prerequisites', headingLevel: 2, renderType: 'bullets' },
-		{ key: 'dependencies', label: 'Dependencies', headingLevel: 2, renderType: 'links' },
-		{ key: 'related_documents', label: 'Related Documents', headingLevel: 2, renderType: 'links' },
-	],
+export const DOCUMENT_FIELD_CONFIGS: Record<string, { before: FrontmatterFieldConfig[]; after: FrontmatterFieldConfig[] }> = {
+	howto: {
+		before: [
+			{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'paragraph' },
+			{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'scope' },
+			{ key: 'prerequisites', label: 'Prerequisites', headingLevel: 2, renderType: 'bullets' },
+			{ key: 'dependencies', label: 'Dependencies', headingLevel: 2, renderType: 'links' },
+		],
+		after: [
+			{ key: 'related_documents', label: 'Related Documents', headingLevel: 2, renderType: 'links' },
+		]
+	},
+	procedure: {
+		before: [
+			{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'paragraph' },
+			{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'scope' },
+			{ key: 'prerequisites', label: 'Prerequisites', headingLevel: 2, renderType: 'bullets' },
+			{ key: 'dependencies', label: 'Dependencies', headingLevel: 2, renderType: 'links' },
+		],
+		after: [
+			{ key: 'related_documents', label: 'Related Documents', headingLevel: 2, renderType: 'links' },
+		]
+	},
+	faq: {
+		before: [
+			{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'paragraph' },
+			{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'scope' },
+		],
+		after: [
+			{ key: 'related_documents', label: 'Related Documents', headingLevel: 2, renderType: 'links' },
+		]
+	},
+	runbook: {
+		before: [
+			{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'paragraph' },
+			{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'scope' },
+			{ key: 'prerequisites', label: 'Prerequisites', headingLevel: 2, renderType: 'bullets' },
+			{ key: 'dependencies', label: 'Dependencies', headingLevel: 2, renderType: 'links' },
+		],
+		after: [
+			{ key: 'related_documents', label: 'Related Documents', headingLevel: 2, renderType: 'links' },
+		]
+	},
 };

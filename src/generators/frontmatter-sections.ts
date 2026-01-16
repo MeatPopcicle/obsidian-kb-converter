@@ -36,14 +36,25 @@ const COMPANY_STYLES = {
 };
 
 /**
+ * Result of frontmatter section generation
+ * Split into sections that go before and after the body content
+ */
+export interface FrontmatterSectionsResult {
+	before: (Paragraph | Table)[];  // Title, Purpose, Scope, Prerequisites, Dependencies
+	after: (Paragraph | Table)[];   // Related Documents, Revision History
+}
+
+/**
  * Generate DOCX paragraphs for frontmatter metadata sections
  * Extracts kb_export namespace and renders configured fields
+ * Returns sections split into "before body" and "after body"
  */
 export function createFrontmatterSections(
 	frontmatter: Record<string, unknown>,
 	customFieldOrder?: string[]
-): (Paragraph | Table)[] {
-	const elements: (Paragraph | Table)[] = [];
+): FrontmatterSectionsResult {
+	const before: (Paragraph | Table)[] = [];
+	const after: (Paragraph | Table)[] = [];
 
 	// Extract kb_export namespace
 	const kbExport = frontmatter.kb_export as KBExportFrontmatter | undefined;
@@ -52,55 +63,66 @@ export function createFrontmatterSections(
 		if (frontmatter.doc_type || frontmatter.title) {
 			return createFrontmatterSectionsFlat(frontmatter, customFieldOrder);
 		}
-		return elements;
+		return { before, after };
 	}
 
 	const docType = kbExport.doc_type || 'howto';
 
 	// Get field configuration for this document type
-	const fieldConfigs = DOCUMENT_FIELD_CONFIGS[docType] || DOCUMENT_FIELD_CONFIGS.howto;
+	const fieldConfig = DOCUMENT_FIELD_CONFIGS[docType] || DOCUMENT_FIELD_CONFIGS.howto;
 
-	// Generate title if present
+	// Generate title if present (goes in "before")
 	if (kbExport.title) {
-		elements.push(createHeadingParagraph(kbExport.title, 1));
+		before.push(createHeadingParagraph(kbExport.title, 1));
 	}
 
-	// Generate each metadata section based on field config
-	for (const config of fieldConfigs) {
+	// Generate "before body" sections
+	for (const config of fieldConfig.before) {
 		const value = kbExport[config.key as keyof KBExportFrontmatter];
 		if (value === undefined || value === null) continue;
 
-		// Add heading for the field
-		elements.push(createHeadingParagraph(config.label, config.headingLevel));
+		before.push(createHeadingParagraph(config.label, config.headingLevel));
+		before.push(...renderField(config, value));
+	}
 
-		// Render based on type
-		switch (config.renderType) {
-			case 'paragraph':
-				elements.push(...renderParagraph(value));
-				break;
-			case 'bullets':
-				elements.push(...renderBullets(value as string[]));
-				break;
-			case 'scope':
-				elements.push(...renderScope(value as string | ScopeField));
-				break;
-			case 'links':
-				if (config.key === 'dependencies') {
-					elements.push(...renderDependencies(value as DependencyLink[]));
-				} else {
-					elements.push(...renderRelatedDocuments(value as RelatedDocument[]));
-				}
-				break;
-		}
+	// Generate "after body" sections
+	for (const config of fieldConfig.after) {
+		const value = kbExport[config.key as keyof KBExportFrontmatter];
+		if (value === undefined || value === null) continue;
+
+		after.push(createHeadingParagraph(config.label, config.headingLevel));
+		after.push(...renderField(config, value));
 	}
 
 	// Render revision history as table at the end (if present)
 	if (kbExport.revision_history && kbExport.revision_history.length > 0) {
-		elements.push(createHeadingParagraph('Revision History', 2));
-		elements.push(createRevisionHistoryTable(kbExport.revision_history));
+		after.push(createHeadingParagraph('Revision History', 2));
+		after.push(createRevisionHistoryTable(kbExport.revision_history));
 	}
 
-	return elements;
+	return { before, after };
+}
+
+/**
+ * Render a field based on its configuration
+ */
+function renderField(config: FrontmatterFieldConfig, value: unknown): (Paragraph | Table)[] {
+	switch (config.renderType) {
+		case 'paragraph':
+			return renderParagraph(value);
+		case 'bullets':
+			return renderBullets(value as string[]);
+		case 'scope':
+			return renderScope(value as string | ScopeField);
+		case 'links':
+			if (config.key === 'dependencies') {
+				return renderDependencies(value as DependencyLink[]);
+			} else {
+				return renderRelatedDocuments(value as RelatedDocument[]);
+			}
+		default:
+			return [];
+	}
 }
 
 /**
@@ -109,31 +131,46 @@ export function createFrontmatterSections(
 function createFrontmatterSectionsFlat(
 	frontmatter: Record<string, unknown>,
 	customFieldOrder?: string[]
-): (Paragraph | Table)[] {
-	const elements: (Paragraph | Table)[] = [];
+): FrontmatterSectionsResult {
+	const before: (Paragraph | Table)[] = [];
+	const after: (Paragraph | Table)[] = [];
 	const docType = (frontmatter.doc_type as string) || 'howto';
-	const fieldConfigs = DOCUMENT_FIELD_CONFIGS[docType] || DOCUMENT_FIELD_CONFIGS.howto;
+	const fieldConfig = DOCUMENT_FIELD_CONFIGS[docType] || DOCUMENT_FIELD_CONFIGS.howto;
 
 	// Generate title if present
 	if (frontmatter.title) {
-		elements.push(createHeadingParagraph(frontmatter.title as string, 1));
+		before.push(createHeadingParagraph(frontmatter.title as string, 1));
 	}
 
-	// Process fields
-	for (const config of fieldConfigs) {
+	// Process "before" fields
+	for (const config of fieldConfig.before) {
 		const value = frontmatter[config.key];
 		if (value === undefined || value === null || value === '') continue;
 
-		elements.push(createHeadingParagraph(config.label, config.headingLevel));
+		before.push(createHeadingParagraph(config.label, config.headingLevel));
 
 		if (Array.isArray(value)) {
-			elements.push(...renderBullets(value.map(String)));
+			before.push(...renderBullets(value.map(String)));
 		} else {
-			elements.push(createContentParagraph(String(value)));
+			before.push(createContentParagraph(String(value)));
 		}
 	}
 
-	return elements;
+	// Process "after" fields
+	for (const config of fieldConfig.after) {
+		const value = frontmatter[config.key];
+		if (value === undefined || value === null || value === '') continue;
+
+		after.push(createHeadingParagraph(config.label, config.headingLevel));
+
+		if (Array.isArray(value)) {
+			after.push(...renderBullets(value.map(String)));
+		} else {
+			after.push(createContentParagraph(String(value)));
+		}
+	}
+
+	return { before, after };
 }
 
 /**

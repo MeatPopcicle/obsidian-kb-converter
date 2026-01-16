@@ -14,7 +14,8 @@ import {
 	ImageRun,
 	convertInchesToTwip,
 	IImageOptions,
-	IStylesOptions
+	IStylesOptions,
+	TableOfContents
 } from 'docx';
 
 // Company template styles (from company-reference.docx)
@@ -53,6 +54,7 @@ export interface GenerateOptions {
 	frontmatter?: Record<string, unknown>;
 	stripBodyHeader?: boolean;
 	customFieldOrder?: string[];
+	generateTableOfContents?: boolean;
 }
 
 export class DocxGenerator {
@@ -72,17 +74,43 @@ export class DocxGenerator {
 		this.children = [];
 		this.skipNextList = false;
 
-		// 1. Generate frontmatter sections first (if provided)
+		// Store "after body" sections for later
+		let afterBodySections: (Paragraph | Table)[] = [];
+
+		// 1. Generate frontmatter "before body" sections (if provided)
 		if (options.frontmatter) {
-			const frontmatterParagraphs = createFrontmatterSections(
+			const { before, after } = createFrontmatterSections(
 				options.frontmatter,
 				options.customFieldOrder
 			);
-			this.children.push(...frontmatterParagraphs);
+
+			// Insert title first (first element of before array)
+			if (before.length > 0) {
+				this.children.push(before[0]); // Title
+
+				// 1b. Insert Table of Contents after title (if enabled)
+				if (options.generateTableOfContents) {
+					this.children.push(new TableOfContents("Table of Contents", {
+						hyperlink: true,
+						headingStyleRange: "1-3"
+					}));
+				}
+
+				// Add remaining "before" sections (Purpose, Scope, etc.)
+				this.children.push(...before.slice(1));
+			}
+
+			afterBodySections = after;
+		} else if (options.generateTableOfContents) {
+			// No frontmatter but TOC requested - add TOC at start
+			this.children.push(new TableOfContents("Table of Contents", {
+				hyperlink: true,
+				headingStyleRange: "1-3"
+			}));
 		}
 
 		// 2. Strip first H1 heading from body (title comes from frontmatter)
-		let nodesToProcess = ast.children;
+		let nodesToProcess: Content[] = ast.children;
 		if (options.stripBodyHeader && options.frontmatter) {
 			nodesToProcess = this.stripFirstH1(ast.children);
 
@@ -102,9 +130,20 @@ export class DocxGenerator {
 			}));
 		}
 
+		// 3b. Strip "Related Documents" section from body if frontmatter has related_documents
+		const kbExport = options.frontmatter?.kb_export as Record<string, unknown> | undefined;
+		if (kbExport?.related_documents) {
+			nodesToProcess = this.stripRelatedDocumentsSection(nodesToProcess);
+		}
+
 		// 4. Process body content
 		for (const node of nodesToProcess) {
 			await this.processNode(node);
+		}
+
+		// 5. Add "after body" sections (Related Documents, Revision History)
+		if (afterBodySections.length > 0) {
+			this.children.push(...afterBodySections);
 		}
 
 		const doc = new Document({
@@ -310,6 +349,39 @@ export class DocxGenerator {
 			return children.slice(1);
 		}
 		return children;
+	}
+
+	/**
+	 * Remove "Related Documents" section from body content
+	 * When frontmatter has related_documents, we generate that section from frontmatter
+	 * and don't want duplicates from the body
+	 */
+	private stripRelatedDocumentsSection(children: Content[]): Content[] {
+		const result: Content[] = [];
+		let skipUntilNextHeading = false;
+
+		for (let i = 0; i < children.length; i++) {
+			const node = children[i];
+
+			if (node.type === 'heading') {
+				const headingText = this.extractTextFromNodes((node as Heading).children).toLowerCase();
+
+				// Check if this is a "Related Documents" heading
+				if (headingText.includes('related document') || headingText === 'related') {
+					skipUntilNextHeading = true;
+					continue; // Skip this heading
+				} else {
+					// Different heading - stop skipping
+					skipUntilNextHeading = false;
+				}
+			}
+
+			if (!skipUntilNextHeading) {
+				result.push(node);
+			}
+		}
+
+		return result;
 	}
 
 	private async createParagraph(node: MdParagraph): Promise<Paragraph> {
