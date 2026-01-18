@@ -64,6 +64,7 @@ export class DocxGenerator {
 	private numbering: any[] = [];
 	private currentListId = 0;
 	private skipNextList = false;  // Flag to skip TOC list
+	private headingLevelOffset = 0;  // Offset to apply to body headings (for frontmatter mode)
 
 	constructor(settings: KBConverterSettings, imageResolver: ImageResolver | null = null) {
 		this.settings = settings;
@@ -73,6 +74,7 @@ export class DocxGenerator {
 	async generate(ast: Root, options: GenerateOptions = {}): Promise<ArrayBuffer> {
 		this.children = [];
 		this.skipNextList = false;
+		this.headingLevelOffset = 0;
 
 		// Store "after body" sections for later
 		let afterBodySections: (Paragraph | Table)[] = [];
@@ -128,6 +130,9 @@ export class DocxGenerator {
 				],
 				spacing: { before: 240, after: 120 }
 			}));
+
+			// 3a. Increment body heading levels (H2→H3, H3→H4, etc.)
+			this.headingLevelOffset = 1;
 		}
 
 		// 3b. Strip "Related Documents" section from body if frontmatter has related_documents
@@ -288,7 +293,8 @@ export class DocxGenerator {
 	}
 
 	private createHeading(node: Heading): Paragraph[] {
-		const level = node.depth;
+		// Apply heading level offset (for frontmatter mode where body headings are nested under Step-by-Step)
+		const level = Math.min(node.depth + this.headingLevelOffset, 6);
 		const headingLevels: { [key: number]: typeof HeadingLevel[keyof typeof HeadingLevel] } = {
 			1: HeadingLevel.HEADING_1,
 			2: HeadingLevel.HEADING_2,
@@ -299,7 +305,7 @@ export class DocxGenerator {
 		};
 
 		const headingParagraph = new Paragraph({
-			heading: headingLevels[level] || HeadingLevel.HEADING_1,
+			heading: headingLevels[level] || HeadingLevel.HEADING_6,
 			children: this.processInlineContent(node.children)
 		});
 
