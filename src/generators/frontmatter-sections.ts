@@ -16,9 +16,10 @@ import {
 import {
 	KBExportFrontmatter,
 	PurposeField,
-	ScopeField,
-	DependencyLink,
-	RelatedDocument,
+	FlexibleField,
+	ListItem,
+	WikiLink,
+	UrlLink,
 	RevisionEntry,
 	FrontmatterFieldConfig,
 	DOCUMENT_FIELD_CONFIGS
@@ -110,16 +111,8 @@ function renderField(config: FrontmatterFieldConfig, value: unknown): (Paragraph
 	switch (config.renderType) {
 		case 'paragraph':
 			return renderParagraph(value);
-		case 'bullets':
-			return renderBullets(value as string[]);
-		case 'scope':
-			return renderScope(value as string | ScopeField);
-		case 'links':
-			if (config.key === 'dependencies') {
-				return renderDependencies(value as DependencyLink[]);
-			} else {
-				return renderRelatedDocuments(value as RelatedDocument[]);
-			}
+		case 'flexible':
+			return renderFlexibleField(value as FlexibleField);
 		default:
 			return [];
 	}
@@ -148,12 +141,7 @@ function createFrontmatterSectionsFlat(
 		if (value === undefined || value === null || value === '') continue;
 
 		before.push(createHeadingParagraph(config.label, config.headingLevel));
-
-		if (Array.isArray(value)) {
-			before.push(...renderBullets(value.map(String)));
-		} else {
-			before.push(createContentParagraph(String(value)));
-		}
+		before.push(...renderFlexibleField(value as FlexibleField));
 	}
 
 	// Process "after" fields
@@ -162,12 +150,7 @@ function createFrontmatterSectionsFlat(
 		if (value === undefined || value === null || value === '') continue;
 
 		after.push(createHeadingParagraph(config.label, config.headingLevel));
-
-		if (Array.isArray(value)) {
-			after.push(...renderBullets(value.map(String)));
-		} else {
-			after.push(createContentParagraph(String(value)));
-		}
+		after.push(...renderFlexibleField(value as FlexibleField));
 	}
 
 	return { before, after };
@@ -195,49 +178,97 @@ function renderParagraph(value: unknown): Paragraph[] {
 }
 
 /**
- * Render bullet list
+ * Check if an object is a WikiLink
  */
-function renderBullets(items: string[]): Paragraph[] {
-	return items.map(item => createBulletParagraph(item));
+function isWikiLink(obj: unknown): obj is WikiLink {
+	return typeof obj === 'object' && obj !== null && 'link' in obj && !('url' in obj);
 }
 
 /**
- * Render scope field (string or structured with applies_to/excludes)
+ * Check if an object is a UrlLink
  */
-function renderScope(value: string | ScopeField): Paragraph[] {
+function isUrlLink(obj: unknown): obj is UrlLink {
+	return typeof obj === 'object' && obj !== null && 'url' in obj && 'title' in obj;
+}
+
+/**
+ * Check if a value is a ListItem (string, WikiLink, or UrlLink)
+ */
+function isListItem(value: unknown): value is ListItem {
+	return typeof value === 'string' || isWikiLink(value) || isUrlLink(value);
+}
+
+/**
+ * Format a ListItem as display text
+ */
+function formatListItem(item: ListItem): string {
+	if (typeof item === 'string') {
+		return item;
+	}
+	if (isUrlLink(item)) {
+		return `${item.title}: ${item.url}`;
+	}
+	// WikiLink
+	return item.title || item.link;
+}
+
+/**
+ * Convert a key to a display label
+ * "applies_to" → "Applies To"
+ * "risk_mitigation" → "Risk Mitigation"
+ */
+function formatKeyAsLabel(key: string): string {
+	return key
+		.split('_')
+		.map(word => word.charAt(0).toUpperCase() + word.slice(1))
+		.join(' ');
+}
+
+/**
+ * Render a flexible field - handles all three forms:
+ * - string: renders as paragraph
+ * - ListItem[]: renders as bullet list
+ * - StructuredSection: renders as bold headers with lists
+ */
+function renderFlexibleField(value: FlexibleField): Paragraph[] {
 	const paragraphs: Paragraph[] = [];
 
+	// Form 1: Simple string → paragraph
 	if (typeof value === 'string') {
 		paragraphs.push(createContentParagraph(value));
-	} else {
-		if (value.applies_to && value.applies_to.length > 0) {
-			paragraphs.push(createContentParagraph('Applies to:'));
-			paragraphs.push(...value.applies_to.map(item => createBulletParagraph(item)));
+		return paragraphs;
+	}
+
+	// Form 2: Array → bullet list
+	if (Array.isArray(value)) {
+		for (const item of value) {
+			if (isListItem(item)) {
+				paragraphs.push(createBulletParagraph(formatListItem(item)));
+			}
 		}
-		if (value.excludes && value.excludes.length > 0) {
-			paragraphs.push(createContentParagraph('Excludes:'));
-			paragraphs.push(...value.excludes.map(item => createBulletParagraph(item)));
+		return paragraphs;
+	}
+
+	// Form 3: Object → structured sections with bold headers
+	if (typeof value === 'object' && value !== null) {
+		for (const [key, items] of Object.entries(value)) {
+			// Skip if not an array (shouldn't happen with proper typing)
+			if (!Array.isArray(items)) continue;
+
+			// Add bold header
+			const label = formatKeyAsLabel(key);
+			paragraphs.push(createBoldParagraph(label + ':'));
+
+			// Add items as bullets
+			for (const item of items) {
+				if (isListItem(item)) {
+					paragraphs.push(createBulletParagraph(formatListItem(item)));
+				}
+			}
 		}
 	}
 
 	return paragraphs;
-}
-
-/**
- * Render external dependencies (with URLs)
- */
-function renderDependencies(deps: DependencyLink[]): Paragraph[] {
-	return deps.map(dep => createBulletParagraph(`${dep.title}: ${dep.url}`));
-}
-
-/**
- * Render related documents (internal links)
- */
-function renderRelatedDocuments(docs: RelatedDocument[]): Paragraph[] {
-	return docs.map(doc => {
-		const text = doc.title || doc.link;
-		return createBulletParagraph(text);
-	});
 }
 
 /**
@@ -336,6 +367,21 @@ function createContentParagraph(text: string): Paragraph {
 			})
 		],
 		spacing: { after: 120 }
+	});
+}
+
+function createBoldParagraph(text: string): Paragraph {
+	return new Paragraph({
+		children: [
+			new TextRun({
+				text,
+				font: COMPANY_STYLES.bodyFont,
+				size: COMPANY_STYLES.bodySize,
+				bold: true,
+				color: COMPANY_STYLES.bodyColor
+			})
+		],
+		spacing: { before: 120, after: 60 }
 	});
 }
 

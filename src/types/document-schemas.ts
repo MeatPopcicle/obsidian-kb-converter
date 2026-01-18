@@ -12,28 +12,41 @@ export interface PurposeField {
 }
 
 /**
- * Scope field - what the document applies to and excludes
+ * A wiki-link reference (internal document)
  */
-export interface ScopeField {
-	applies_to?: string[];
-	excludes?: string[];
+export interface WikiLink {
+	link: string;
+	title?: string;  // Display title, defaults to link name
 }
 
 /**
- * External dependency link
+ * An external URL reference
  */
-export interface DependencyLink {
+export interface UrlLink {
 	title: string;
 	url: string;
 }
 
 /**
- * Internal document reference
+ * An item in a list - plain text or a link
  */
-export interface RelatedDocument {
-	link: string;
-	title?: string;
-}
+export type ListItem = string | WikiLink | UrlLink;
+
+/**
+ * A structured section with named sub-sections
+ * Keys are arbitrary (user-defined bold headers)
+ * Values are arrays of list items
+ */
+export type StructuredSection = Record<string, ListItem[]>;
+
+/**
+ * Flexible field - all list-based fields use this
+ * Supports three forms:
+ * - string: renders as paragraph
+ * - ListItem[]: renders as bullet list
+ * - StructuredSection: renders as bold headers with lists
+ */
+export type FlexibleField = string | ListItem[] | StructuredSection;
 
 /**
  * Revision history entry
@@ -54,22 +67,16 @@ export interface KBExportFrontmatter {
 	doc_type: 'howto' | 'procedure' | 'faq' | 'runbook';
 	title: string;
 
-	// Purpose - can be string or structured
+	// Purpose - can be string or structured (prose-focused)
 	purpose?: string | PurposeField;
 
-	// Scope - what this applies to
-	scope?: string | ScopeField;
+	// All list-based fields use FlexibleField
+	scope?: FlexibleField;
+	prerequisites?: FlexibleField;
+	dependencies?: FlexibleField;
+	related_documents?: FlexibleField;
 
-	// Prerequisites list
-	prerequisites?: string[];
-
-	// External dependencies (URLs)
-	dependencies?: DependencyLink[];
-
-	// Related internal documents (wiki-links)
-	related_documents?: RelatedDocument[];
-
-	// Version history
+	// Version history (table format)
 	revision_history?: RevisionEntry[];
 }
 
@@ -89,7 +96,7 @@ export interface FrontmatterFieldConfig {
 	key: string;
 	label: string;
 	headingLevel: 2 | 3;
-	renderType: 'paragraph' | 'bullets' | 'scope' | 'links' | 'table';
+	renderType: 'paragraph' | 'flexible' | 'table';
 }
 
 /**
@@ -101,43 +108,43 @@ export const DOCUMENT_FIELD_CONFIGS: Record<string, { before: FrontmatterFieldCo
 	howto: {
 		before: [
 			{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'paragraph' },
-			{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'scope' },
-			{ key: 'prerequisites', label: 'Prerequisites', headingLevel: 2, renderType: 'bullets' },
-			{ key: 'dependencies', label: 'Dependencies', headingLevel: 2, renderType: 'links' },
+			{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'flexible' },
+			{ key: 'prerequisites', label: 'Prerequisites', headingLevel: 2, renderType: 'flexible' },
+			{ key: 'dependencies', label: 'Dependencies', headingLevel: 2, renderType: 'flexible' },
 		],
 		after: [
-			{ key: 'related_documents', label: 'Related Documents', headingLevel: 2, renderType: 'links' },
+			{ key: 'related_documents', label: 'Related Documents', headingLevel: 2, renderType: 'flexible' },
 		]
 	},
 	procedure: {
 		before: [
 			{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'paragraph' },
-			{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'scope' },
-			{ key: 'prerequisites', label: 'Prerequisites', headingLevel: 2, renderType: 'bullets' },
-			{ key: 'dependencies', label: 'Dependencies', headingLevel: 2, renderType: 'links' },
+			{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'flexible' },
+			{ key: 'prerequisites', label: 'Prerequisites', headingLevel: 2, renderType: 'flexible' },
+			{ key: 'dependencies', label: 'Dependencies', headingLevel: 2, renderType: 'flexible' },
 		],
 		after: [
-			{ key: 'related_documents', label: 'Related Documents', headingLevel: 2, renderType: 'links' },
+			{ key: 'related_documents', label: 'Related Documents', headingLevel: 2, renderType: 'flexible' },
 		]
 	},
 	faq: {
 		before: [
 			{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'paragraph' },
-			{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'scope' },
+			{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'flexible' },
 		],
 		after: [
-			{ key: 'related_documents', label: 'Related Documents', headingLevel: 2, renderType: 'links' },
+			{ key: 'related_documents', label: 'Related Documents', headingLevel: 2, renderType: 'flexible' },
 		]
 	},
 	runbook: {
 		before: [
 			{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'paragraph' },
-			{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'scope' },
-			{ key: 'prerequisites', label: 'Prerequisites', headingLevel: 2, renderType: 'bullets' },
-			{ key: 'dependencies', label: 'Dependencies', headingLevel: 2, renderType: 'links' },
+			{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'flexible' },
+			{ key: 'prerequisites', label: 'Prerequisites', headingLevel: 2, renderType: 'flexible' },
+			{ key: 'dependencies', label: 'Dependencies', headingLevel: 2, renderType: 'flexible' },
 		],
 		after: [
-			{ key: 'related_documents', label: 'Related Documents', headingLevel: 2, renderType: 'links' },
+			{ key: 'related_documents', label: 'Related Documents', headingLevel: 2, renderType: 'flexible' },
 		]
 	},
 };
