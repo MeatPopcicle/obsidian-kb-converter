@@ -20,6 +20,7 @@ import {
 	ListItem,
 	WikiLink,
 	UrlLink,
+	LabeledGroup,
 	RevisionEntry,
 	FrontmatterFieldConfig,
 	DOCUMENT_FIELD_CONFIGS
@@ -192,6 +193,13 @@ function isUrlLink(obj: unknown): obj is UrlLink {
 }
 
 /**
+ * Check if an object is a LabeledGroup
+ */
+function isLabeledGroup(obj: unknown): obj is LabeledGroup {
+	return typeof obj === 'object' && obj !== null && 'label' in obj && 'items' in obj;
+}
+
+/**
  * Check if a value is a ListItem (string, WikiLink, or UrlLink)
  */
 function isListItem(value: unknown): value is ListItem {
@@ -213,22 +221,10 @@ function formatListItem(item: ListItem): string {
 }
 
 /**
- * Convert a key to a display label
- * "applies_to" → "Applies To"
- * "risk_mitigation" → "Risk Mitigation"
- */
-function formatKeyAsLabel(key: string): string {
-	return key
-		.split('_')
-		.map(word => word.charAt(0).toUpperCase() + word.slice(1))
-		.join(' ');
-}
-
-/**
- * Render a flexible field - handles all three forms:
+ * Render a flexible field - handles three forms:
  * - string: renders as paragraph
  * - ListItem[]: renders as bullet list
- * - StructuredSection: renders as bold headers with lists
+ * - LabeledGroup[]: renders as labeled sub-sections (bold label + items)
  */
 function renderFlexibleField(value: FlexibleField): Paragraph[] {
 	const paragraphs: Paragraph[] = [];
@@ -239,31 +235,28 @@ function renderFlexibleField(value: FlexibleField): Paragraph[] {
 		return paragraphs;
 	}
 
-	// Form 2: Array → bullet list
-	if (Array.isArray(value)) {
+	// Form 2 & 3: Array - check first element to determine type
+	if (Array.isArray(value) && value.length > 0) {
+		// Form 3: LabeledGroup[] → labeled sub-sections
+		if (isLabeledGroup(value[0])) {
+			for (const group of value as LabeledGroup[]) {
+				// Add bold label
+				paragraphs.push(createBoldParagraph(group.label + ':'));
+
+				// Add items as bullets
+				for (const item of group.items) {
+					if (isListItem(item)) {
+						paragraphs.push(createBulletParagraph(formatListItem(item)));
+					}
+				}
+			}
+			return paragraphs;
+		}
+
+		// Form 2: ListItem[] → simple bullet list
 		for (const item of value) {
 			if (isListItem(item)) {
 				paragraphs.push(createBulletParagraph(formatListItem(item)));
-			}
-		}
-		return paragraphs;
-	}
-
-	// Form 3: Object → structured sections with bold headers
-	if (typeof value === 'object' && value !== null) {
-		for (const [key, items] of Object.entries(value)) {
-			// Skip if not an array (shouldn't happen with proper typing)
-			if (!Array.isArray(items)) continue;
-
-			// Add bold header
-			const label = formatKeyAsLabel(key);
-			paragraphs.push(createBoldParagraph(label + ':'));
-
-			// Add items as bullets
-			for (const item of items) {
-				if (isListItem(item)) {
-					paragraphs.push(createBulletParagraph(formatListItem(item)));
-				}
 			}
 		}
 	}

@@ -33,20 +33,21 @@ export interface UrlLink {
 export type ListItem = string | WikiLink | UrlLink;
 
 /**
- * A structured section with named sub-sections
- * Keys are arbitrary (user-defined bold headers)
- * Values are arrays of list items
+ * A labeled group of items - renders as bold label followed by bullet list
  */
-export type StructuredSection = Record<string, ListItem[]>;
+export interface LabeledGroup {
+	label: string;
+	items: ListItem[];
+}
 
 /**
  * Flexible field - all list-based fields use this
  * Supports three forms:
  * - string: renders as paragraph
  * - ListItem[]: renders as bullet list
- * - StructuredSection: renders as bold headers with lists
+ * - LabeledGroup[]: renders as labeled sub-sections (bold label + items)
  */
-export type FlexibleField = string | ListItem[] | StructuredSection;
+export type FlexibleField = string | ListItem[] | LabeledGroup[];
 
 /**
  * Revision history entry
