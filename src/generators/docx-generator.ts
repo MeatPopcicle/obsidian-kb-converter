@@ -45,6 +45,8 @@ import { createCalloutParagraphs } from './callout-styles';
 import { createStyledTable } from './table-styles';
 import { createCodeBlock } from './code-styles';
 import { createFrontmatterSections } from './frontmatter-sections';
+import { extractKBSections } from '../utils/section-extractor';
+import { KBExportFrontmatter } from '../types/document-schemas';
 
 export interface ImageResolver {
 	resolve(filename: string): Promise<{ buffer: ArrayBuffer; width?: number; height?: number } | null>;
@@ -79,10 +81,20 @@ export class DocxGenerator {
 		// Store "after body" sections for later
 		let afterBodySections: (Paragraph | Table)[] = [];
 
+		// Extract KB sections from body (Purpose, Scope, etc.)
+		// These will be merged with frontmatter (body wins conflicts)
+		const extracted = extractKBSections(ast);
+
 		// 1. Generate frontmatter "before body" sections (if provided)
 		if (options.frontmatter) {
-			const { before, after } = createFrontmatterSections(
+			// Merge extracted body sections with frontmatter (body takes precedence)
+			const mergedFrontmatter = this.mergeFrontmatterWithExtracted(
 				options.frontmatter,
+				extracted
+			);
+
+			const { before, after } = createFrontmatterSections(
+				mergedFrontmatter,
 				options.customFieldOrder
 			);
 
@@ -111,10 +123,11 @@ export class DocxGenerator {
 			}));
 		}
 
-		// 2. Strip first H1 heading from body (title comes from frontmatter)
-		let nodesToProcess: Content[] = ast.children;
+		// 2. Use remaining body (KB sections already stripped by extractor)
+		// Strip first H1 heading from body (title comes from frontmatter)
+		let nodesToProcess: Content[] = extracted.remainingBody;
 		if (options.stripBodyHeader && options.frontmatter) {
-			nodesToProcess = this.stripFirstH1(ast.children);
+			nodesToProcess = this.stripFirstH1(nodesToProcess);
 
 			// 3. Insert "Step-by-Step" heading before body content
 			this.children.push(new Paragraph({
@@ -135,11 +148,8 @@ export class DocxGenerator {
 			this.headingLevelOffset = 1;
 		}
 
-		// 3b. Strip "Related Documents" section from body if frontmatter has related_documents
-		const kbExport = options.frontmatter?.kb_export as Record<string, unknown> | undefined;
-		if (kbExport?.related_documents) {
-			nodesToProcess = this.stripRelatedDocumentsSection(nodesToProcess);
-		}
+		// Note: stripRelatedDocumentsSection is no longer needed here
+		// as extractKBSections already removes KB sections including Related Documents
 
 		// 4. Process body content
 		for (const node of nodesToProcess) {
@@ -388,6 +398,45 @@ export class DocxGenerator {
 		}
 
 		return result;
+	}
+
+	/**
+	 * Merge frontmatter with extracted body sections
+	 * Body sections take precedence over frontmatter values
+	 */
+	private mergeFrontmatterWithExtracted(
+		frontmatter: Record<string, unknown>,
+		extracted: ReturnType<typeof extractKBSections>
+	): Record<string, unknown> {
+		const kbExport = frontmatter.kb_export as KBExportFrontmatter | undefined;
+		if (!kbExport) {
+			return frontmatter;
+		}
+
+		// Merge: body sections take precedence over frontmatter
+		const mergedKbExport: Record<string, unknown> = { ...kbExport };
+
+		// Override with extracted body sections where present
+		if (extracted.purpose !== undefined) {
+			mergedKbExport.purpose = extracted.purpose;
+		}
+		if (extracted.scope !== undefined) {
+			mergedKbExport.scope = extracted.scope;
+		}
+		if (extracted.prerequisites !== undefined) {
+			mergedKbExport.prerequisites = extracted.prerequisites;
+		}
+		if (extracted.dependencies !== undefined) {
+			mergedKbExport.dependencies = extracted.dependencies;
+		}
+		if (extracted.related_documents !== undefined) {
+			mergedKbExport.related_documents = extracted.related_documents;
+		}
+
+		return {
+			...frontmatter,
+			kb_export: mergedKbExport
+		};
 	}
 
 	private async createParagraph(node: MdParagraph): Promise<Paragraph> {

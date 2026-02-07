@@ -57,6 +57,10 @@ export interface FrontmatterExportSettings {
 	generateTableOfContents: boolean;
 }
 
+export interface KBPreviewSettings {
+	defaultEnabled: boolean;  // Start with KB Preview on by default for files with kb_export
+}
+
 export interface KBConverterSettings {
 	// Output preferences (export)
 	outputDirectory: 'same' | 'custom';
@@ -67,6 +71,9 @@ export interface KBConverterSettings {
 
 	// Frontmatter export settings
 	frontmatterExport: FrontmatterExportSettings;
+
+	// KB Preview settings
+	kbPreview: KBPreviewSettings;
 
 	// Callout styling
 	calloutStyles: {
@@ -115,6 +122,10 @@ export const DEFAULT_SETTINGS: KBConverterSettings = {
 		enabled: true,
 		stripDuplicateHeader: true,
 		generateTableOfContents: false
+	},
+
+	kbPreview: {
+		defaultEnabled: false
 	},
 
 	calloutStyles: {
@@ -237,6 +248,21 @@ export class KBConverterSettingTab extends PluginSettingTab {
 					.setValue(this.plugin.settings.frontmatterExport.generateTableOfContents)
 					.onChange(async (value) => {
 						this.plugin.settings.frontmatterExport.generateTableOfContents = value;
+						await this.plugin.saveSettings();
+					});
+			});
+
+		// KB Preview Settings
+		containerEl.createEl('h3', { text: 'KB Preview' });
+
+		new Setting(containerEl)
+			.setName('Enable KB Preview by default')
+			.setDesc('Automatically enable KB Preview mode for files with kb_export frontmatter')
+			.addToggle(toggle => {
+				toggle
+					.setValue(this.plugin.settings.kbPreview.defaultEnabled)
+					.onChange(async (value) => {
+						this.plugin.settings.kbPreview.defaultEnabled = value;
 						await this.plugin.saveSettings();
 					});
 			});

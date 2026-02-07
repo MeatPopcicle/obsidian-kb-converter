@@ -70,3 +70,143 @@
     user-select: text;
     box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
 }
+
+/* ==================== */
+/* KB Preview Mode      */
+/* ==================== */
+
+/* Toggle button in view header */
+.kb-preview-toggle {
+    margin-right: 4px;
+}
+
+.kb-preview-toggle.is-active {
+    color: var(--interactive-accent);
+}
+
+.kb-preview-toggle.is-active svg {
+    stroke: var(--interactive-accent);
+}
+
+/* Hide the document's first H1 when KB Preview is active (title comes from frontmatter) */
+.kb-preview-hidden {
+    display: none !important;
+}
+
+/* Section containers */
+.kb-preview-before {
+    margin-bottom: 24px;
+    padding-bottom: 16px;
+    border-bottom: 2px solid var(--background-modifier-border);
+}
+
+.kb-preview-after {
+    margin-top: 24px;
+    padding-top: 16px;
+    border-top: 2px solid var(--background-modifier-border);
+}
+
+/* Headings - match company styling colors */
+.kb-preview-h1 {
+    font-size: 1.6em;
+    font-weight: bold;
+    color: #4F81BD;
+    margin-bottom: 16px;
+    margin-top: 0;
+}
+
+.kb-preview-h2 {
+    font-size: 1.3em;
+    font-weight: bold;
+    color: #4F81BD;
+    margin-top: 20px;
+    margin-bottom: 12px;
+}
+
+.kb-preview-h3 {
+    font-size: 1.1em;
+    font-weight: bold;
+    color: #4F81BD;
+    margin-top: 16px;
+    margin-bottom: 8px;
+}
+
+/* Paragraphs */
+.kb-preview-paragraph {
+    margin: 8px 0;
+    line-height: 1.6;
+}
+
+/* Bullet lists */
+.kb-preview-list {
+    list-style-type: disc;
+    padding-left: 24px;
+    margin: 8px 0;
+}
+
+.kb-preview-list-item {
+    margin-bottom: 4px;
+    line-height: 1.5;
+}
+
+/* Labeled groups */
+.kb-preview-group {
+    margin-bottom: 12px;
+}
+
+.kb-preview-label {
+    font-weight: bold;
+    margin-bottom: 4px;
+    margin-top: 8px;
+}
+
+/* Links */
+.kb-preview-link {
+    color: var(--link-color);
+    text-decoration: none;
+}
+
+.kb-preview-link:hover {
+    text-decoration: underline;
+}
+
+.kb-preview-wikilink {
+    color: var(--link-color);
+    cursor: default;
+}
+
+/* Revision history table */
+.kb-preview-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+}
+
+.kb-preview-table th {
+    background: #404040;
+    color: white;
+    padding: 8px 12px;
+    text-align: left;
+    border: 1px solid #000;
+    font-weight: 600;
+}
+
+.kb-preview-table td {
+    padding: 8px 12px;
+    border: 1px solid #ccc;
+    vertical-align: top;
+}
+
+.kb-preview-table tbody tr:nth-child(even) {
+    background: var(--background-secondary);
+}
+
+/* Dark mode adjustments */
+.theme-dark .kb-preview-table th {
+    background: #505050;
+}
+
+.theme-dark .kb-preview-table td {
+    border-color: #555;
+}

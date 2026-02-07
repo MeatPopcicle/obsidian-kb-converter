@@ -1,4 +1,4 @@
-import { App, Modal, Notice, Plugin, TFile, TFolder, normalizePath } from 'obsidian';
+import { App, Modal, Notice, Plugin, TFile, TFolder, normalizePath, MarkdownView, setIcon } from 'obsidian';
 import { KBConverterSettings, DEFAULT_SETTINGS, KBConverterSettingTab } from './settings';
 import { parseMarkdown } from './parsers/markdown-parser';
 import { DocxGenerator } from './generators/docx-generator';
@@ -7,10 +7,20 @@ import { TranscludeResolver } from './utils/transclude-resolver';
 import { DocxToMdConverter } from './converters/docx-to-md';
 import { Logger } from './utils/logger';
 import { DocxView, DOCX_VIEW_TYPE } from './views/docx-view';
+import { generatePreviewHtml } from './generators/html-section-generator';
+import { extractKBSections, ExtractedSections, findKBSectionHeadings, KB_FIELD_LABELS } from './utils/section-extractor';
+import { DOCUMENT_FIELD_CONFIGS, KBExportFrontmatter } from './types/document-schemas';
+import { stringify as stringifyYaml } from 'yaml';
+
+// Type for accessing extracted section fields by key
+type ExtractedSectionsFields = Pick<ExtractedSections, 'purpose' | 'scope' | 'prerequisites' | 'dependencies' | 'related_documents'>;
 
 export default class KBConverterPlugin extends Plugin {
 	settings: KBConverterSettings;
 	logger: Logger;
+
+	// KB Preview state - tracks which files have KB Preview enabled
+	private kbPreviewEnabled: Map<string, boolean> = new Map();
 
 	async onload() {
 		await this.loadSettings();
@@ -60,6 +70,22 @@ export default class KBConverterPlugin extends Plugin {
 			}
 		});
 
+		// Add command: Process KB Notes (extract sections to frontmatter)
+		this.addCommand({
+			id: 'process-kb-notes',
+			name: 'Process KB Notes (extract sections to frontmatter)',
+			checkCallback: (checking: boolean) => {
+				const file = this.app.workspace.getActiveFile();
+				if (file?.extension === 'md') {
+					if (!checking) {
+						this.processKBNotes(file);
+					}
+					return true;
+				}
+				return false;
+			}
+		});
+
 		// Register file menu for .md files (export)
 		this.registerEvent(
 			this.app.workspace.on('file-menu', (menu, file) => {
@@ -91,11 +117,598 @@ export default class KBConverterPlugin extends Plugin {
 		// Add settings tab
 		this.addSettingTab(new KBConverterSettingTab(this.app, this));
 
+		// Note: We no longer use post-processor for injection as it fights with Obsidian's
+		// rendering pipeline. Instead, we inject directly from the button click handler.
+
+		// Add toggle button when leaf changes
+		this.registerEvent(
+			this.app.workspace.on('active-leaf-change', (leaf) => {
+				if (leaf?.view instanceof MarkdownView) {
+					this.addKBPreviewToggle(leaf.view);
+				}
+			})
+		);
+
+		// Also handle layout-ready for initial load
+		this.app.workspace.onLayoutReady(() => {
+			const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
+			if (activeView) {
+				this.addKBPreviewToggle(activeView);
+			}
+		});
+
+		// Add command to toggle KB Preview
+		this.addCommand({
+			id: 'toggle-kb-preview',
+			name: 'Toggle KB Preview mode',
+			checkCallback: (checking: boolean) => {
+				const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+				if (view?.file) {
+					if (!checking) {
+						this.toggleKBPreview(view.file.path);
+						// Update toggle button state
+						const toggleBtn = view.containerEl.querySelector('.kb-preview-toggle') as HTMLElement;
+						if (toggleBtn) {
+							this.updateToggleState(toggleBtn, view.file.path);
+						}
+						// Force re-render
+						view.previewMode?.rerender(true);
+					}
+					return true;
+				}
+				return false;
+			}
+		});
+
 		this.logger.info('KB Converter plugin loaded successfully');
 	}
 
 	onunload() {
 		console.log('KB Converter plugin unloaded');
+	}
+
+	/**
+	 * Check if KB Preview is enabled for a file
+	 * Returns the file-specific setting, or the default from settings if not set
+	 */
+	isKBPreviewEnabled(filePath: string): boolean {
+		const fileState = this.kbPreviewEnabled.get(filePath);
+		if (fileState !== undefined) {
+			return fileState;
+		}
+		// Use default setting if file hasn't been explicitly toggled
+		return this.settings.kbPreview?.defaultEnabled ?? false;
+	}
+
+	/**
+	 * Toggle KB Preview for a file
+	 */
+	toggleKBPreview(filePath: string): void {
+		const current = this.isKBPreviewEnabled(filePath);
+		const newState = !current;
+		this.logger.debug('[KB Preview] Toggle', { filePath, newState });
+		this.kbPreviewEnabled.set(filePath, newState);
+	}
+
+	/**
+	 * Add KB Preview toggle button to a markdown view
+	 */
+	private addKBPreviewToggle(view: MarkdownView): void {
+		const headerEl = view.containerEl.querySelector('.view-actions');
+		if (!headerEl) {
+			this.logger.debug('[KB Preview] No view-actions found');
+			return;
+		}
+
+		// Check if this file has kb_export in frontmatter
+		const file = view.file;
+		if (!file) {
+			this.logger.debug('[KB Preview] No file in view');
+			return;
+		}
+
+		const cache = this.app.metadataCache.getFileCache(file);
+		const hasKbExport = cache?.frontmatter?.kb_export !== undefined;
+
+		// Remove existing toggle if file doesn't have kb_export
+		const existingToggle = headerEl.querySelector('.kb-preview-toggle');
+		if (!hasKbExport) {
+			if (existingToggle) {
+				existingToggle.remove();
+				this.logger.debug('[KB Preview] Removed toggle (no kb_export)');
+			}
+			return;
+		}
+
+		// Toggle already exists, just update its state
+		if (existingToggle) {
+			this.updateToggleState(existingToggle as HTMLElement, file.path);
+			return;
+		}
+
+		this.logger.debug('[KB Preview] Adding toggle button (kb_export found)');
+
+		const toggleBtn = createEl('button', {
+			cls: 'kb-preview-toggle clickable-icon view-action',
+			attr: { 'aria-label': 'Toggle KB Preview' }
+		});
+		setIcon(toggleBtn, 'file-text');
+
+		// Set initial state
+		if (view.file) {
+			this.updateToggleState(toggleBtn, view.file.path);
+		}
+
+		toggleBtn.addEventListener('click', async (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+
+			this.logger.debug('[KB Preview] Button click event fired');
+
+			if (!view.file) {
+				this.logger.debug('[KB Preview] No file in view');
+				return;
+			}
+
+			const filePath = view.file.path;
+			const willEnable = !this.isKBPreviewEnabled(filePath);
+			const currentMode = view.getMode();
+
+			this.logger.debug('[KB Preview] Button clicked', { willEnable, currentMode, filePath });
+
+			this.toggleKBPreview(filePath);
+			this.updateToggleState(toggleBtn, filePath);
+
+			if (!willEnable) {
+				// Disabling - clean up
+				this.cleanupKBPreview(filePath, view);
+				return;
+			}
+
+			// If enabling KB Preview and we're in edit mode, switch to reading mode first
+			if (currentMode === 'source') {
+				this.logger.debug('[KB Preview] Switching to reading mode');
+				const state = view.leaf.getViewState();
+				state.state.mode = 'preview';
+				await view.leaf.setViewState(state);
+				// Longer delay when switching modes
+				setTimeout(() => {
+					this.injectKBPreviewDirectly(view, filePath);
+				}, 200);
+			} else if (willEnable) {
+				// Already in reading mode, inject after short delay
+				this.logger.debug('[KB Preview] Will inject after delay', { filePath });
+				setTimeout(() => {
+					this.injectKBPreviewDirectly(view, filePath);
+				}, 100);
+			}
+		});
+
+		// Insert at the beginning of view-actions
+		headerEl.insertBefore(toggleBtn, headerEl.firstChild);
+		this.logger.debug('[KB Preview] Toggle button added');
+	}
+
+	/**
+	 * Update toggle button visual state
+	 */
+	private updateToggleState(toggleBtn: HTMLElement, filePath: string): void {
+		const isEnabled = this.isKBPreviewEnabled(filePath);
+		toggleBtn.toggleClass('is-active', isEnabled);
+		toggleBtn.setAttribute('aria-label', isEnabled ? 'KB Preview: On' : 'KB Preview: Off');
+	}
+
+	/**
+	 * Inject KB Preview sections into reading view
+	 * Only injects once per preview view using data attribute tracking
+	 * Uses requestAnimationFrame to defer injection until DOM is ready
+	 */
+	private injectKBPreviewSections(
+		element: HTMLElement,
+		frontmatter: Record<string, unknown>,
+		filePath: string
+	): void {
+		// Find the root preview sizer (not section - there are multiple sections)
+		const previewSizer = element.closest('.markdown-preview-sizer');
+		if (!previewSizer) {
+			this.logger.debug('[KB Preview] No preview sizer found', { file: filePath });
+			return;
+		}
+
+		// Check if we already scheduled/injected using a data attribute
+		if (previewSizer.hasAttribute('data-kb-preview-injected')) {
+			this.logger.debug('[KB Preview] Already injected', { file: filePath });
+			return;
+		}
+
+		// Mark as pending injection (prevent duplicate scheduling)
+		previewSizer.setAttribute('data-kb-preview-injected', 'true');
+
+		this.logger.debug('[KB Preview] Scheduling injection', { file: filePath });
+
+		// Defer injection to allow DOM to be fully constructed
+		requestAnimationFrame(() => {
+			// Double-check we haven't already inserted containers
+			if (previewSizer.querySelector('.kb-preview-before')) {
+				this.logger.debug('[KB Preview] Containers already exist', { file: filePath });
+				return;
+			}
+
+			const { before, after } = generatePreviewHtml(frontmatter);
+			this.logger.debug('[KB Preview] Generated HTML', {
+				file: filePath,
+				beforeLength: before.length,
+				afterLength: after.length,
+				beforePreview: before.substring(0, 300),
+				afterPreview: after.substring(0, 300)
+			});
+
+			// Find the first and last content sections (avoiding virtual scroll pushers)
+			const sections = previewSizer.querySelectorAll('.markdown-preview-section');
+			this.logger.debug('[KB Preview] Found sections', { file: filePath, count: sections.length });
+
+			if (sections.length === 0) {
+				this.logger.debug('[KB Preview] No sections found, retrying...', { file: filePath });
+				// Retry after another frame if sections aren't ready
+				requestAnimationFrame(() => {
+					const retrySections = previewSizer.querySelectorAll('.markdown-preview-section');
+					this.logger.debug('[KB Preview] Retry found sections', { file: filePath, count: retrySections.length });
+					this.doInjection(previewSizer as HTMLElement, retrySections, before, after, filePath);
+				});
+				return;
+			}
+
+			this.doInjection(previewSizer as HTMLElement, sections, before, after, filePath);
+		});
+	}
+
+	/**
+	 * Actually perform the DOM injection
+	 */
+	private doInjection(
+		previewSizer: HTMLElement,
+		sections: NodeListOf<Element>,
+		before: string,
+		after: string,
+		filePath: string
+	): void {
+		if (sections.length === 0) {
+			this.logger.debug('[KB Preview] Still no sections, giving up', { file: filePath });
+			return;
+		}
+
+		this.logger.debug('[KB Preview] Performing injection', {
+			file: filePath,
+			sectionCount: sections.length,
+			firstSectionClass: sections[0].className,
+			parentNodeType: sections[0].parentNode?.nodeName
+		});
+
+		if (before) {
+			const beforeContainer = createDiv({ cls: 'kb-preview-before' });
+			beforeContainer.innerHTML = before;
+			// Insert before the first content section
+			const inserted = sections[0].parentNode?.insertBefore(beforeContainer, sections[0]);
+			this.logger.debug('[KB Preview] Inserted before container', {
+				file: filePath,
+				success: !!inserted,
+				containerInDOM: previewSizer.contains(beforeContainer)
+			});
+		}
+
+		if (after) {
+			const afterContainer = createDiv({ cls: 'kb-preview-after' });
+			afterContainer.innerHTML = after;
+			// Insert after the last content section
+			const lastSection = sections[sections.length - 1];
+			const inserted = lastSection.parentNode?.insertBefore(afterContainer, lastSection.nextSibling);
+			this.logger.debug('[KB Preview] Inserted after container', {
+				file: filePath,
+				success: !!inserted,
+				containerInDOM: previewSizer.contains(afterContainer)
+			});
+		}
+
+		this.logger.debug('[KB Preview] Injection complete', { file: filePath });
+	}
+
+	// Store observer references for cleanup
+	private kbPreviewObservers: Map<string, MutationObserver> = new Map();
+
+	/**
+	 * Inject KB Preview directly without relying on post-processor
+	 * Called from button click handler after DOM has settled
+	 *
+	 * Smart Preview: Only injects frontmatter sections that don't already exist in the body
+	 */
+	private injectKBPreviewDirectly(view: MarkdownView, filePath: string): void {
+		this.logger.debug('[KB Preview] Direct injection starting', { file: filePath });
+
+		// Get frontmatter from cache
+		const cache = this.app.metadataCache.getFileCache(view.file!);
+		const frontmatter = cache?.frontmatter;
+
+		if (!frontmatter?.kb_export) {
+			this.logger.debug('[KB Preview] No kb_export in frontmatter', { file: filePath });
+			return;
+		}
+
+		// Find the preview container
+		const previewView = view.containerEl.querySelector('.markdown-reading-view');
+		if (!previewView) {
+			this.logger.debug('[KB Preview] No reading view container', { file: filePath });
+			return;
+		}
+
+		const previewSizer = previewView.querySelector('.markdown-preview-sizer') as HTMLElement;
+		if (!previewSizer) {
+			this.logger.debug('[KB Preview] No preview sizer', { file: filePath });
+			return;
+		}
+
+		// Smart Preview: Detect which KB sections already exist in the body
+		const sectionsInBody = this.detectBodySections(previewSizer);
+		this.logger.debug('[KB Preview] Sections found in body', {
+			file: filePath,
+			sections: Array.from(sectionsInBody)
+		});
+
+		// Generate the HTML, skipping sections that exist in body
+		const { before, after } = generatePreviewHtml(frontmatter, {
+			skipSections: sectionsInBody
+		});
+		this.logger.debug('[KB Preview] Generated HTML for direct injection', {
+			file: filePath,
+			beforeLength: before.length,
+			afterLength: after.length,
+			skippedSections: Array.from(sectionsInBody)
+		});
+
+		// Perform initial injection
+		this.performInjection(previewSizer, before, after, filePath);
+
+		// Hide the first H1 in the document body (since title is in frontmatter)
+		this.hideFirstH1(previewSizer, filePath);
+
+		// Set up MutationObserver to re-inject when scrolling removes our content
+		this.setupScrollPersistence(previewSizer, before, after, filePath);
+	}
+
+	/**
+	 * Detect which KB sections already exist in the document body
+	 * Scans for H2 headings matching KB field names
+	 */
+	private detectBodySections(previewSizer: HTMLElement): Set<string> {
+		const h2Elements = previewSizer.querySelectorAll('h2');
+		const headingTexts: string[] = [];
+
+		h2Elements.forEach(h2 => {
+			// Skip headings in our injected preview containers
+			if (h2.closest('.kb-preview-before') || h2.closest('.kb-preview-after')) {
+				return;
+			}
+			const text = h2.textContent?.trim();
+			if (text) {
+				headingTexts.push(text);
+			}
+		});
+
+		return findKBSectionHeadings(headingTexts);
+	}
+
+	/**
+	 * Actually insert the KB Preview containers into the DOM
+	 */
+	private performInjection(
+		previewSizer: HTMLElement,
+		before: string,
+		after: string,
+		filePath: string
+	): void {
+		// Remove existing containers first
+		previewSizer.querySelector('.kb-preview-before')?.remove();
+		previewSizer.querySelector('.kb-preview-after')?.remove();
+
+		if (before) {
+			const beforeContainer = document.createElement('div');
+			beforeContainer.className = 'kb-preview-before';
+			beforeContainer.innerHTML = before;
+			previewSizer.insertBefore(beforeContainer, previewSizer.firstChild);
+			this.logger.debug('[KB Preview] Inserted before container', { file: filePath });
+		}
+
+		if (after) {
+			const afterContainer = document.createElement('div');
+			afterContainer.className = 'kb-preview-after';
+			afterContainer.innerHTML = after;
+			previewSizer.appendChild(afterContainer);
+			this.logger.debug('[KB Preview] Inserted after container', { file: filePath });
+		}
+	}
+
+	/**
+	 * Hide the first H1 heading in the document since title comes from frontmatter
+	 */
+	private hideFirstH1(previewSizer: HTMLElement, filePath: string): void {
+		const firstH1 = previewSizer.querySelector('h1');
+		if (firstH1 && !firstH1.closest('.kb-preview-before')) {
+			firstH1.classList.add('kb-preview-hidden');
+			this.logger.debug('[KB Preview] Hidden first H1', { file: filePath, text: firstH1.textContent?.substring(0, 50) });
+		}
+	}
+
+	/**
+	 * Set up MutationObserver to re-inject content when Obsidian's virtual scroll removes it
+	 */
+	private setupScrollPersistence(
+		previewSizer: HTMLElement,
+		before: string,
+		after: string,
+		filePath: string
+	): void {
+		// Clean up any existing observer for this file
+		const existingObserver = this.kbPreviewObservers.get(filePath);
+		if (existingObserver) {
+			existingObserver.disconnect();
+		}
+
+		const observer = new MutationObserver((mutations) => {
+			// Check if our containers were removed
+			const hasBefore = previewSizer.querySelector('.kb-preview-before');
+			const hasAfter = previewSizer.querySelector('.kb-preview-after');
+
+			if (!hasBefore || !hasAfter) {
+				// Only re-inject if KB Preview is still enabled for this file
+				if (this.isKBPreviewEnabled(filePath)) {
+					this.logger.debug('[KB Preview] Re-injecting after scroll', { file: filePath });
+					this.performInjection(previewSizer, before, after, filePath);
+					this.hideFirstH1(previewSizer, filePath);
+				}
+			}
+		});
+
+		observer.observe(previewSizer, {
+			childList: true,
+			subtree: false
+		});
+
+		this.kbPreviewObservers.set(filePath, observer);
+		this.logger.debug('[KB Preview] Scroll persistence observer set up', { file: filePath });
+	}
+
+	/**
+	 * Clean up observers when disabling KB Preview
+	 */
+	private cleanupKBPreview(filePath: string, view: MarkdownView): void {
+		// Disconnect observer
+		const observer = this.kbPreviewObservers.get(filePath);
+		if (observer) {
+			observer.disconnect();
+			this.kbPreviewObservers.delete(filePath);
+		}
+
+		// Remove containers
+		view.containerEl.querySelector('.kb-preview-before')?.remove();
+		view.containerEl.querySelector('.kb-preview-after')?.remove();
+
+		// Unhide H1
+		const hiddenH1 = view.containerEl.querySelector('h1.kb-preview-hidden');
+		if (hiddenH1) {
+			hiddenH1.classList.remove('kb-preview-hidden');
+		}
+	}
+
+	/**
+	 * Process KB Notes - extracts KB sections from body to frontmatter
+	 * Creates a complete template with all expected fields for the doc_type
+	 */
+	async processKBNotes(file: TFile): Promise<void> {
+		this.logger.info(`Processing KB Notes: ${file.path}`);
+
+		try {
+			// Read file content
+			const content = await this.app.vault.read(file);
+
+			// Parse to get frontmatter and AST
+			const { ast, frontmatter } = parseMarkdown(content, {
+				removeWikiLinks: false,
+				convertWikiLinksToText: false
+			});
+
+			// Get existing kb_export or create new one
+			const existingKbExport = (frontmatter?.kb_export as KBExportFrontmatter) || {};
+
+			// Determine doc_type
+			const docType = existingKbExport.doc_type || 'howto';
+
+			this.logger.debug('Existing kb_export from frontmatter:', {
+				hasFrontmatter: !!frontmatter,
+				hasKbExport: !!frontmatter?.kb_export,
+				existingKeys: Object.keys(existingKbExport),
+				purpose: existingKbExport.purpose,
+				scope: existingKbExport.scope,
+				prerequisites: existingKbExport.prerequisites,
+			});
+
+			// Extract KB sections from body
+			const extracted = extractKBSections(ast);
+
+			this.logger.debug('Extracted sections from body:', {
+				foundInBody: Array.from(extracted.foundInBody),
+				hasScope: !!extracted.scope,
+				hasPrerequisites: !!extracted.prerequisites,
+			});
+
+			// Get expected fields for this document type
+			const fieldConfig = DOCUMENT_FIELD_CONFIGS[docType] || DOCUMENT_FIELD_CONFIGS.howto;
+			const allFields = [...fieldConfig.before, ...fieldConfig.after];
+
+			// Build merged kb_export:
+			// - Body sections take precedence
+			// - Then existing frontmatter values
+			// - Finally, empty placeholders for missing fields
+			const mergedKbExport: Record<string, unknown> = {
+				doc_type: docType,
+				title: existingKbExport.title || file.basename,
+			};
+
+			// Add fields in order, with appropriate defaults
+			for (const config of allFields) {
+				const key = config.key as keyof ExtractedSectionsFields;
+
+				// Priority: body extraction > existing frontmatter > empty placeholder
+				if (extracted[key] !== undefined) {
+					mergedKbExport[key] = extracted[key];
+				} else if (existingKbExport[key as keyof KBExportFrontmatter] !== undefined) {
+					mergedKbExport[key] = existingKbExport[key as keyof KBExportFrontmatter];
+				} else {
+					// Empty placeholder based on render type
+					mergedKbExport[key] = config.renderType === 'paragraph' ? '' : [];
+				}
+			}
+
+			// Add revision_history if it exists or create empty array
+			mergedKbExport.revision_history = existingKbExport.revision_history || [];
+
+			// Build new frontmatter object
+			const newFrontmatter = {
+				...(frontmatter || {}),
+				kb_export: mergedKbExport
+			};
+
+			// Convert frontmatter to YAML
+			const yamlContent = stringifyYaml(newFrontmatter, {
+				lineWidth: 0, // Don't wrap lines
+				defaultKeyType: 'PLAIN',
+				defaultStringType: 'QUOTE_DOUBLE',
+			});
+
+			// Rebuild file content
+			// Find where frontmatter ends in original content
+			const frontmatterMatch = content.match(/^---\n[\s\S]*?\n---\n?/);
+			let bodyContent: string;
+
+			if (frontmatterMatch) {
+				bodyContent = content.slice(frontmatterMatch[0].length);
+			} else {
+				bodyContent = content;
+			}
+
+			const newContent = `---\n${yamlContent}---\n${bodyContent}`;
+
+			// Save the file
+			await this.app.vault.modify(file, newContent);
+
+			const extractedCount = extracted.foundInBody.size;
+			new Notice(`KB Notes processed: ${extractedCount} section(s) extracted to frontmatter`);
+			this.logger.info(`KB Notes processed: ${extractedCount} sections extracted`, {
+				extracted: Array.from(extracted.foundInBody)
+			});
+
+		} catch (error) {
+			this.logger.error('Failed to process KB Notes', error);
+			new Notice(`Failed to process KB Notes: ${error.message}`);
+		}
 	}
 
 	async loadSettings() {
