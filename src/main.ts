@@ -468,7 +468,7 @@ export default class KBConverterPlugin extends Plugin {
 		this.performInjection(previewSizer, before, after, filePath);
 
 		// Hide the first H1 in the document body (since title is in frontmatter)
-		this.hideFirstH1(previewSizer, filePath);
+		this.hidePreamble(previewSizer, filePath);
 
 		// Set up MutationObserver to re-inject when scrolling removes our content
 		this.setupScrollPersistence(previewSizer, before, after, filePath);
@@ -527,13 +527,36 @@ export default class KBConverterPlugin extends Plugin {
 	}
 
 	/**
-	 * Hide the first H1 heading in the document since title comes from frontmatter
+	 * Hide preamble: the H1 title and any content before the first heading
+	 * In KB docs, content between H1 and first section heading is typically
+	 * navigation links and intro prose already covered by frontmatter sections
 	 */
-	private hideFirstH1(previewSizer: HTMLElement, filePath: string): void {
-		const firstH1 = previewSizer.querySelector('h1');
-		if (firstH1 && !firstH1.closest('.kb-preview-before')) {
-			firstH1.classList.add('kb-preview-hidden');
-			this.logger.debug('[KB Preview] Hidden first H1', { file: filePath, text: firstH1.textContent?.substring(0, 50) });
+	private hidePreamble(previewSizer: HTMLElement, filePath: string): void {
+		const sections = previewSizer.querySelectorAll('.markdown-preview-section');
+		let foundH1 = false;
+
+		for (const section of Array.from(sections)) {
+			// Skip our injected containers
+			if (section.closest('.kb-preview-before') || section.closest('.kb-preview-after')) continue;
+
+			// Check if this section contains a heading
+			const heading = section.querySelector('h1, h2, h3, h4, h5, h6');
+
+			if (!foundH1) {
+				// Looking for the H1
+				if (heading?.tagName === 'H1') {
+					section.classList.add('kb-preview-hidden');
+					foundH1 = true;
+					this.logger.debug('[KB Preview] Hidden H1 section', { file: filePath });
+				}
+			} else {
+				// After H1: hide non-heading content until we hit the next heading
+				if (heading) {
+					break; // Found a heading — preamble is over
+				}
+				section.classList.add('kb-preview-hidden');
+				this.logger.debug('[KB Preview] Hidden preamble section', { file: filePath });
+			}
 		}
 	}
 
@@ -562,7 +585,7 @@ export default class KBConverterPlugin extends Plugin {
 				if (this.isKBPreviewEnabled(filePath)) {
 					this.logger.debug('[KB Preview] Re-injecting after scroll', { file: filePath });
 					this.performInjection(previewSizer, before, after, filePath);
-					this.hideFirstH1(previewSizer, filePath);
+					this.hidePreamble(previewSizer, filePath);
 				}
 			}
 		});
@@ -591,11 +614,10 @@ export default class KBConverterPlugin extends Plugin {
 		view.containerEl.querySelector('.kb-preview-before')?.remove();
 		view.containerEl.querySelector('.kb-preview-after')?.remove();
 
-		// Unhide H1
-		const hiddenH1 = view.containerEl.querySelector('h1.kb-preview-hidden');
-		if (hiddenH1) {
-			hiddenH1.classList.remove('kb-preview-hidden');
-		}
+		// Unhide preamble elements
+		view.containerEl.querySelectorAll('.kb-preview-hidden').forEach(el => {
+			el.classList.remove('kb-preview-hidden');
+		});
 	}
 
 	/**
