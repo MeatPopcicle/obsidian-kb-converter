@@ -5,7 +5,7 @@
 
 import {
 	KBExportFrontmatter,
-	PurposeField,
+	DetailedContent,
 	FlexibleField,
 	ListItem,
 	WikiLink,
@@ -158,8 +158,6 @@ function generatePreviewHtmlFlat(
  */
 function renderField(config: FrontmatterFieldConfig, value: unknown): string {
 	switch (config.renderType) {
-		case 'paragraph':
-			return renderParagraph(value);
 		case 'flexible':
 			return renderFlexibleField(value as FlexibleField);
 		default:
@@ -175,26 +173,10 @@ function renderHeading(text: string, level: number): string {
 }
 
 /**
- * Render paragraph content (for Purpose field)
+ * Check if an object is a DetailedContent (summary + labeled groups)
  */
-function renderParagraph(value: unknown): string {
-	if (typeof value === 'string') {
-		return `<p class="kb-preview-paragraph">${escapeHtml(value)}</p>`;
-	}
-
-	if (typeof value === 'object' && value !== null) {
-		const purposeObj = value as PurposeField;
-		const parts: string[] = [];
-		if (purposeObj.summary) {
-			parts.push(`<p class="kb-preview-paragraph">${escapeHtml(purposeObj.summary)}</p>`);
-		}
-		if (purposeObj.context) {
-			parts.push(`<p class="kb-preview-paragraph">${escapeHtml(purposeObj.context)}</p>`);
-		}
-		return parts.join('\n');
-	}
-
-	return '';
+function isDetailedContent(obj: unknown): obj is DetailedContent {
+	return typeof obj === 'object' && obj !== null && 'summary' in obj && 'details' in obj;
 }
 
 /**
@@ -241,12 +223,32 @@ function formatListItem(item: ListItem): string {
 }
 
 /**
- * Render a flexible field - handles three forms:
+ * Render a flexible field - handles four forms:
+ * - DetailedContent: paragraph + labeled sub-sections
  * - string: renders as paragraph
  * - ListItem[]: renders as bullet list
  * - LabeledGroup[]: renders as labeled sub-sections (bold label + items)
  */
 function renderFlexibleField(value: FlexibleField): string {
+	// Form 4: DetailedContent → paragraph + labeled groups (check before array)
+	if (isDetailedContent(value)) {
+		const parts: string[] = [];
+		parts.push(`<p class="kb-preview-paragraph">${escapeHtml(value.summary)}</p>`);
+		for (const group of value.details) {
+			parts.push(`<div class="kb-preview-group">`);
+			parts.push(`<p class="kb-preview-label">${escapeHtml(group.label)}:</p>`);
+			parts.push('<ul class="kb-preview-list">');
+			for (const item of group.items) {
+				if (isListItem(item)) {
+					parts.push(`<li class="kb-preview-list-item">${formatListItem(item)}</li>`);
+				}
+			}
+			parts.push('</ul>');
+			parts.push('</div>');
+		}
+		return parts.join('\n');
+	}
+
 	// Form 1: Simple string → paragraph
 	if (typeof value === 'string') {
 		return `<p class="kb-preview-paragraph">${escapeHtml(value)}</p>`;

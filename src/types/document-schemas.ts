@@ -4,14 +4,6 @@
  */
 
 /**
- * Purpose field - supports simple string or structured format
- */
-export interface PurposeField {
-	summary: string;
-	context?: string;
-}
-
-/**
  * A wiki-link reference (internal document)
  */
 export interface WikiLink {
@@ -41,13 +33,23 @@ export interface LabeledGroup {
 }
 
 /**
- * Flexible field - all list-based fields use this
- * Supports three forms:
+ * Detailed content - introductory text followed by labeled groups
+ * Used when a section has both a summary paragraph and structured sub-sections
+ */
+export interface DetailedContent {
+	summary: string;
+	details: LabeledGroup[];
+}
+
+/**
+ * Flexible field - all KB fields use this
+ * Supports four forms:
  * - string: renders as paragraph
  * - ListItem[]: renders as bullet list
  * - LabeledGroup[]: renders as labeled sub-sections (bold label + items)
+ * - DetailedContent: paragraph + labeled sub-sections
  */
-export type FlexibleField = string | ListItem[] | LabeledGroup[];
+export type FlexibleField = string | ListItem[] | LabeledGroup[] | DetailedContent;
 
 /**
  * Revision history entry
@@ -68,10 +70,8 @@ export interface KBExportFrontmatter {
 	doc_type: 'howto' | 'procedure' | 'faq' | 'runbook';
 	title: string;
 
-	// Purpose - can be string or structured (prose-focused)
-	purpose?: string | PurposeField;
-
-	// All list-based fields use FlexibleField
+	// All KB fields use FlexibleField
+	purpose?: FlexibleField;
 	scope?: FlexibleField;
 	prerequisites?: FlexibleField;
 	dependencies?: FlexibleField;
@@ -97,7 +97,7 @@ export interface FrontmatterFieldConfig {
 	key: string;
 	label: string;
 	headingLevel: 2 | 3;
-	renderType: 'paragraph' | 'flexible' | 'table';
+	renderType: 'flexible' | 'table';
 }
 
 /**
@@ -108,7 +108,7 @@ export interface FrontmatterFieldConfig {
 export const DOCUMENT_FIELD_CONFIGS: Record<string, { before: FrontmatterFieldConfig[]; after: FrontmatterFieldConfig[] }> = {
 	howto: {
 		before: [
-			{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'paragraph' },
+			{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'flexible' },
 			{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'flexible' },
 			{ key: 'prerequisites', label: 'Prerequisites', headingLevel: 2, renderType: 'flexible' },
 			{ key: 'dependencies', label: 'Dependencies', headingLevel: 2, renderType: 'flexible' },
@@ -119,7 +119,7 @@ export const DOCUMENT_FIELD_CONFIGS: Record<string, { before: FrontmatterFieldCo
 	},
 	procedure: {
 		before: [
-			{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'paragraph' },
+			{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'flexible' },
 			{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'flexible' },
 			{ key: 'prerequisites', label: 'Prerequisites', headingLevel: 2, renderType: 'flexible' },
 			{ key: 'dependencies', label: 'Dependencies', headingLevel: 2, renderType: 'flexible' },
@@ -130,7 +130,7 @@ export const DOCUMENT_FIELD_CONFIGS: Record<string, { before: FrontmatterFieldCo
 	},
 	faq: {
 		before: [
-			{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'paragraph' },
+			{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'flexible' },
 			{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'flexible' },
 		],
 		after: [
@@ -139,7 +139,7 @@ export const DOCUMENT_FIELD_CONFIGS: Record<string, { before: FrontmatterFieldCo
 	},
 	runbook: {
 		before: [
-			{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'paragraph' },
+			{ key: 'purpose', label: 'Purpose', headingLevel: 2, renderType: 'flexible' },
 			{ key: 'scope', label: 'Scope', headingLevel: 2, renderType: 'flexible' },
 			{ key: 'prerequisites', label: 'Prerequisites', headingLevel: 2, renderType: 'flexible' },
 			{ key: 'dependencies', label: 'Dependencies', headingLevel: 2, renderType: 'flexible' },

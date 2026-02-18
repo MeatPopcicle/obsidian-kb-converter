@@ -609,17 +609,30 @@ export default class KBConverterPlugin extends Plugin {
 			// Read file content
 			const content = await this.app.vault.read(file);
 
+			// Check if file has frontmatter delimiters but parsing might have failed
+			const hasFrontmatterDelimiters = content.startsWith('---\n');
+
 			// Parse to get frontmatter and AST
 			const { ast, frontmatter } = parseMarkdown(content, {
 				removeWikiLinks: false,
 				convertWikiLinksToText: false
 			});
 
+			// Warn if frontmatter delimiters exist but parsing returned null
+			// This indicates corrupted YAML that would be lost
+			if (hasFrontmatterDelimiters && !frontmatter) {
+				this.logger.error('Frontmatter parsing failed - file has YAML delimiters but content could not be parsed');
+				new Notice('Error: Frontmatter YAML appears to be malformed. Please fix the YAML syntax first.', 8000);
+				return;
+			}
+
 			// Get existing kb_export or create new one
 			const existingKbExport = (frontmatter?.kb_export as KBExportFrontmatter) || {};
 
-			// Determine doc_type
-			const docType = existingKbExport.doc_type || 'howto';
+			// Determine doc_type - detect from filename, fallback to existing
+			// Filename detection takes precedence since it's more reliable
+			const detectedDocType = this.detectDocType(file.basename);
+			const docType = detectedDocType !== 'howto' ? detectedDocType : (existingKbExport.doc_type || 'howto');
 
 			this.logger.debug('Existing kb_export from frontmatter:', {
 				hasFrontmatter: !!frontmatter,
@@ -662,8 +675,8 @@ export default class KBConverterPlugin extends Plugin {
 				} else if (existingKbExport[key as keyof KBExportFrontmatter] !== undefined) {
 					mergedKbExport[key] = existingKbExport[key as keyof KBExportFrontmatter];
 				} else {
-					// Empty placeholder based on render type
-					mergedKbExport[key] = config.renderType === 'paragraph' ? '' : [];
+					// Empty placeholder
+					mergedKbExport[key] = '';
 				}
 			}
 
@@ -677,10 +690,10 @@ export default class KBConverterPlugin extends Plugin {
 			};
 
 			// Convert frontmatter to YAML
+			// Let the library choose appropriate string types (quoted, block scalar, etc.)
 			const yamlContent = stringifyYaml(newFrontmatter, {
 				lineWidth: 0, // Don't wrap lines
 				defaultKeyType: 'PLAIN',
-				defaultStringType: 'QUOTE_DOUBLE',
 			});
 
 			// Rebuild file content
@@ -709,6 +722,29 @@ export default class KBConverterPlugin extends Plugin {
 			this.logger.error('Failed to process KB Notes', error);
 			new Notice(`Failed to process KB Notes: ${error.message}`);
 		}
+	}
+
+	/**
+	 * Detect document type from filename or title
+	 */
+	private detectDocType(basename: string): 'howto' | 'procedure' | 'faq' | 'runbook' {
+		const lowerName = basename.toLowerCase();
+
+		if (lowerName.includes('procedure')) {
+			return 'procedure';
+		}
+		if (lowerName.includes('runbook')) {
+			return 'runbook';
+		}
+		if (lowerName.includes('faq')) {
+			return 'faq';
+		}
+		if (lowerName.includes('how-to') || lowerName.includes('howto') || lowerName.includes('how to')) {
+			return 'howto';
+		}
+
+		// Default
+		return 'howto';
 	}
 
 	async loadSettings() {

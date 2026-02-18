@@ -368,39 +368,6 @@ export class DocxGenerator {
 	}
 
 	/**
-	 * Remove "Related Documents" section from body content
-	 * When frontmatter has related_documents, we generate that section from frontmatter
-	 * and don't want duplicates from the body
-	 */
-	private stripRelatedDocumentsSection(children: Content[]): Content[] {
-		const result: Content[] = [];
-		let skipUntilNextHeading = false;
-
-		for (let i = 0; i < children.length; i++) {
-			const node = children[i];
-
-			if (node.type === 'heading') {
-				const headingText = this.extractTextFromNodes((node as Heading).children).toLowerCase();
-
-				// Check if this is a "Related Documents" heading
-				if (headingText.includes('related document') || headingText === 'related') {
-					skipUntilNextHeading = true;
-					continue; // Skip this heading
-				} else {
-					// Different heading - stop skipping
-					skipUntilNextHeading = false;
-				}
-			}
-
-			if (!skipUntilNextHeading) {
-				result.push(node);
-			}
-		}
-
-		return result;
-	}
-
-	/**
 	 * Merge frontmatter with extracted body sections
 	 * Body sections take precedence over frontmatter values
 	 */

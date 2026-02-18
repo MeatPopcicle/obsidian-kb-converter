@@ -15,7 +15,7 @@ import {
 } from 'docx';
 import {
 	KBExportFrontmatter,
-	PurposeField,
+	DetailedContent,
 	FlexibleField,
 	ListItem,
 	WikiLink,
@@ -110,8 +110,6 @@ export function createFrontmatterSections(
  */
 function renderField(config: FrontmatterFieldConfig, value: unknown): (Paragraph | Table)[] {
 	switch (config.renderType) {
-		case 'paragraph':
-			return renderParagraph(value);
 		case 'flexible':
 			return renderFlexibleField(value as FlexibleField);
 		default:
@@ -158,24 +156,10 @@ function createFrontmatterSectionsFlat(
 }
 
 /**
- * Render purpose field (string or structured)
+ * Check if an object is a DetailedContent (summary + labeled groups)
  */
-function renderParagraph(value: unknown): Paragraph[] {
-	const paragraphs: Paragraph[] = [];
-
-	if (typeof value === 'string') {
-		paragraphs.push(createContentParagraph(value));
-	} else if (typeof value === 'object' && value !== null) {
-		const purposeObj = value as PurposeField;
-		if (purposeObj.summary) {
-			paragraphs.push(createContentParagraph(purposeObj.summary));
-		}
-		if (purposeObj.context) {
-			paragraphs.push(createContentParagraph(purposeObj.context));
-		}
-	}
-
-	return paragraphs;
+function isDetailedContent(obj: unknown): obj is DetailedContent {
+	return typeof obj === 'object' && obj !== null && 'summary' in obj && 'details' in obj;
 }
 
 /**
@@ -221,13 +205,28 @@ function formatListItem(item: ListItem): string {
 }
 
 /**
- * Render a flexible field - handles three forms:
+ * Render a flexible field - handles four forms:
+ * - DetailedContent: paragraph + labeled sub-sections
  * - string: renders as paragraph
  * - ListItem[]: renders as bullet list
  * - LabeledGroup[]: renders as labeled sub-sections (bold label + items)
  */
 function renderFlexibleField(value: FlexibleField): Paragraph[] {
 	const paragraphs: Paragraph[] = [];
+
+	// Form 4: DetailedContent → paragraph + labeled groups (check before array)
+	if (isDetailedContent(value)) {
+		paragraphs.push(createContentParagraph(value.summary));
+		for (const group of value.details) {
+			paragraphs.push(createBoldParagraph(group.label + ':'));
+			for (const item of group.items) {
+				if (isListItem(item)) {
+					paragraphs.push(createBulletParagraph(formatListItem(item)));
+				}
+			}
+		}
+		return paragraphs;
+	}
 
 	// Form 1: Simple string → paragraph
 	if (typeof value === 'string') {
