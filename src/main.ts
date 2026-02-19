@@ -532,31 +532,37 @@ export default class KBConverterPlugin extends Plugin {
 	 * navigation links and intro prose already covered by frontmatter sections
 	 */
 	private hidePreamble(previewSizer: HTMLElement, filePath: string): void {
-		const sections = previewSizer.querySelectorAll('.markdown-preview-section');
-		let foundH1 = false;
+		// Find the first H1 in body content (not in our injected containers)
+		const h1 = previewSizer.querySelector('h1:not(.kb-preview-before h1)');
+		if (!h1) {
+			this.logger.debug('[KB Preview] No H1 found to hide', { file: filePath });
+			return;
+		}
 
-		for (const section of Array.from(sections)) {
-			// Skip our injected containers
-			if (section.closest('.kb-preview-before') || section.closest('.kb-preview-after')) continue;
+		// Hide the H1 itself
+		(h1 as HTMLElement).classList.add('kb-preview-hidden');
+		this.logger.debug('[KB Preview] Hidden H1', { file: filePath, text: h1.textContent?.substring(0, 50) });
 
-			// Check if this section contains a heading
-			const heading = section.querySelector('h1, h2, h3, h4, h5, h6');
+		// Walk siblings after the H1's container, hiding until we hit an element with a heading
+		// The H1 might be directly in previewSizer or inside a .markdown-preview-section
+		let current: Element | null = h1.closest('.markdown-preview-section') || h1;
+		current = current.nextElementSibling;
 
-			if (!foundH1) {
-				// Looking for the H1
-				if (heading?.tagName === 'H1') {
-					section.classList.add('kb-preview-hidden');
-					foundH1 = true;
-					this.logger.debug('[KB Preview] Hidden H1 section', { file: filePath });
-				}
-			} else {
-				// After H1: hide non-heading content until we hit the next heading
-				if (heading) {
-					break; // Found a heading — preamble is over
-				}
-				section.classList.add('kb-preview-hidden');
-				this.logger.debug('[KB Preview] Hidden preamble section', { file: filePath });
+		while (current) {
+			// Stop if we hit our injected containers
+			if (current.classList.contains('kb-preview-before') || current.classList.contains('kb-preview-after')) {
+				current = current.nextElementSibling;
+				continue;
 			}
+
+			// Stop if this element contains a heading
+			if (current.querySelector('h1, h2, h3, h4, h5, h6') || /^H[1-6]$/.test(current.tagName)) {
+				break;
+			}
+
+			(current as HTMLElement).classList.add('kb-preview-hidden');
+			this.logger.debug('[KB Preview] Hidden preamble element', { file: filePath, tag: current.tagName });
+			current = current.nextElementSibling;
 		}
 	}
 
