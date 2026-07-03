@@ -5,22 +5,9 @@
  * their content for merging with frontmatter.
  */
 
-import { Root, Content, Heading, Paragraph, List, ListItem as MdListItem, Text, Strong, Link, InlineCode } from 'mdast';
-import { FlexibleField, ListItem, LabeledGroup, UrlLink } from '../types/document-schemas';
-
-/**
- * KB field names that can be extracted from body (case-insensitive matching)
- * Uses startsWith matching for flexibility (e.g., "Prerequisites & Required Approvals")
- */
-const KB_SECTION_PREFIXES: Array<{ prefix: string; field: string }> = [
-	{ prefix: 'purpose', field: 'purpose' },
-	{ prefix: 'scope', field: 'scope' },
-	{ prefix: 'prerequisite', field: 'prerequisites' },  // matches "Prerequisites", "Prerequisites & ..."
-	{ prefix: 'dependencies', field: 'dependencies' },
-	{ prefix: 'dependency', field: 'dependencies' },
-	{ prefix: 'related document', field: 'related_documents' },
-	{ prefix: 'related', field: 'related_documents' },
-];
+import { Root, Content, Heading, Paragraph, List, ListItem as MdListItem, Strong, Link } from 'mdast';
+import { FlexibleField, ListItem, LabeledGroup, UrlLink, matchKBFieldByHeading } from '../types/document-schemas';
+import { extractTextFromNodes } from './mdast-text';
 
 /**
  * Result of section extraction
@@ -41,44 +28,12 @@ export interface ExtractedSections {
 }
 
 /**
- * Extract text content from AST nodes recursively
- * Handles text, inline code, and traverses children
- */
-function extractTextFromNodes(nodes: Content[]): string {
-	let text = '';
-	for (const node of nodes) {
-		if (node.type === 'text') {
-			text += (node as Text).value;
-		} else if (node.type === 'inlineCode') {
-			// Preserve inline code content
-			text += (node as InlineCode).value;
-		} else if (node.type === 'link') {
-			// For links, extract the link text
-			text += extractTextFromNodes((node as Link).children as Content[]);
-		} else if ('children' in node && Array.isArray(node.children)) {
-			text += extractTextFromNodes(node.children as Content[]);
-		}
-	}
-	return text;
-}
-
-/**
  * Check if a heading matches a KB section name (using prefix matching)
  * Returns the normalized field name or null
  */
 function matchKBSection(heading: Heading): string | null {
 	if (heading.depth !== 2) return null;
-
-	const text = extractTextFromNodes(heading.children as Content[]).toLowerCase().trim();
-
-	// Try prefix matching
-	for (const { prefix, field } of KB_SECTION_PREFIXES) {
-		if (text.startsWith(prefix)) {
-			return field;
-		}
-	}
-
-	return null;
+	return matchKBFieldByHeading(extractTextFromNodes(heading.children as Content[]));
 }
 
 /**
@@ -385,28 +340,11 @@ export function findKBSectionHeadings(headingTexts: string[]): Set<string> {
 	const found = new Set<string>();
 
 	for (const text of headingTexts) {
-		const normalized = text.toLowerCase().trim();
-
-		// Try prefix matching
-		for (const { prefix, field } of KB_SECTION_PREFIXES) {
-			if (normalized.startsWith(prefix)) {
-				found.add(field);
-				break;
-			}
+		const field = matchKBFieldByHeading(text);
+		if (field) {
+			found.add(field);
 		}
 	}
 
 	return found;
 }
-
-/**
- * Mapping from normalized field names to display labels
- * Used for comparison with DOM heading text
- */
-export const KB_FIELD_LABELS: Record<string, string> = {
-	'purpose': 'Purpose',
-	'scope': 'Scope',
-	'prerequisites': 'Prerequisites',
-	'dependencies': 'Dependencies',
-	'related_documents': 'Related Documents',
-};

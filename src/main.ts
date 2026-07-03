@@ -1,14 +1,15 @@
-import { App, Modal, Notice, Plugin, TFile, TFolder, normalizePath, MarkdownView, setIcon } from 'obsidian';
+import { App, Modal, Notice, Plugin, TFile, normalizePath, MarkdownView, setIcon } from 'obsidian';
 import { KBConverterSettings, DEFAULT_SETTINGS, KBConverterSettingTab } from './settings';
 import { parseMarkdown } from './parsers/markdown-parser';
 import { DocxGenerator } from './generators/docx-generator';
 import { VaultImageResolver } from './utils/image-resolver';
 import { TranscludeResolver } from './utils/transclude-resolver';
+import { convertImageEmbedsToMarkdown } from './utils/wiki-link-remover';
 import { DocxToMdConverter } from './converters/docx-to-md';
 import { Logger } from './utils/logger';
 import { DocxView, DOCX_VIEW_TYPE } from './views/docx-view';
 import { generatePreviewHtml } from './generators/html-section-generator';
-import { extractKBSections, ExtractedSections, findKBSectionHeadings, KB_FIELD_LABELS } from './utils/section-extractor';
+import { extractKBSections, ExtractedSections, findKBSectionHeadings } from './utils/section-extractor';
 import { DOCUMENT_FIELD_CONFIGS, KBExportFrontmatter } from './types/document-schemas';
 import { stringify as stringifyYaml } from 'yaml';
 
@@ -145,14 +146,16 @@ export default class KBConverterPlugin extends Plugin {
 				const view = this.app.workspace.getActiveViewOfType(MarkdownView);
 				if (view?.file) {
 					if (!checking) {
-						this.toggleKBPreview(view.file.path);
+						const filePath = view.file.path;
+						const willEnable = !this.isKBPreviewEnabled(filePath);
+						this.toggleKBPreview(filePath);
 						// Update toggle button state
 						const toggleBtn = view.containerEl.querySelector('.kb-preview-toggle') as HTMLElement;
 						if (toggleBtn) {
-							this.updateToggleState(toggleBtn, view.file.path);
+							this.updateToggleState(toggleBtn, filePath);
 						}
-						// Force re-render
-						view.previewMode?.rerender(true);
+						// Same injection/cleanup flow as the header button
+						void this.applyKBPreviewState(view, filePath, willEnable);
 					}
 					return true;
 				}
@@ -164,6 +167,17 @@ export default class KBConverterPlugin extends Plugin {
 	}
 
 	onunload() {
+		// Disconnect all scroll-persistence observers
+		for (const observer of this.kbPreviewObservers.values()) {
+			observer.disconnect();
+		}
+		this.kbPreviewObservers.clear();
+
+		// Remove injected preview containers and unhide preamble elements
+		document.querySelectorAll('.kb-preview-before, .kb-preview-after').forEach(el => el.remove());
+		document.querySelectorAll('.kb-preview-hidden').forEach(el => el.classList.remove('kb-preview-hidden'));
+		document.querySelectorAll('.kb-preview-toggle').forEach(el => el.remove());
+
 		console.log('KB Converter plugin unloaded');
 	}
 
@@ -252,36 +266,13 @@ export default class KBConverterPlugin extends Plugin {
 
 			const filePath = view.file.path;
 			const willEnable = !this.isKBPreviewEnabled(filePath);
-			const currentMode = view.getMode();
 
-			this.logger.debug('[KB Preview] Button clicked', { willEnable, currentMode, filePath });
+			this.logger.debug('[KB Preview] Button clicked', { willEnable, filePath });
 
 			this.toggleKBPreview(filePath);
 			this.updateToggleState(toggleBtn, filePath);
 
-			if (!willEnable) {
-				// Disabling - clean up
-				this.cleanupKBPreview(filePath, view);
-				return;
-			}
-
-			// If enabling KB Preview and we're in edit mode, switch to reading mode first
-			if (currentMode === 'source') {
-				this.logger.debug('[KB Preview] Switching to reading mode');
-				const state = view.leaf.getViewState();
-				state.state.mode = 'preview';
-				await view.leaf.setViewState(state);
-				// Longer delay when switching modes
-				setTimeout(() => {
-					this.injectKBPreviewDirectly(view, filePath);
-				}, 200);
-			} else if (willEnable) {
-				// Already in reading mode, inject after short delay
-				this.logger.debug('[KB Preview] Will inject after delay', { filePath });
-				setTimeout(() => {
-					this.injectKBPreviewDirectly(view, filePath);
-				}, 100);
-			}
+			await this.applyKBPreviewState(view, filePath, willEnable);
 		});
 
 		// Insert at the beginning of view-actions
@@ -299,118 +290,36 @@ export default class KBConverterPlugin extends Plugin {
 	}
 
 	/**
-	 * Inject KB Preview sections into reading view
-	 * Only injects once per preview view using data attribute tracking
-	 * Uses requestAnimationFrame to defer injection until DOM is ready
+	 * Apply the current KB Preview state to a view: inject when enabling
+	 * (switching to reading mode first if needed), clean up when disabling.
+	 * Shared by the header toggle button and the toggle command.
 	 */
-	private injectKBPreviewSections(
-		element: HTMLElement,
-		frontmatter: Record<string, unknown>,
-		filePath: string
-	): void {
-		// Find the root preview sizer (not section - there are multiple sections)
-		const previewSizer = element.closest('.markdown-preview-sizer');
-		if (!previewSizer) {
-			this.logger.debug('[KB Preview] No preview sizer found', { file: filePath });
+	private async applyKBPreviewState(view: MarkdownView, filePath: string, enable: boolean): Promise<void> {
+		if (!enable) {
+			this.cleanupKBPreview(filePath, view);
 			return;
 		}
 
-		// Check if we already scheduled/injected using a data attribute
-		if (previewSizer.hasAttribute('data-kb-preview-injected')) {
-			this.logger.debug('[KB Preview] Already injected', { file: filePath });
-			return;
+		if (view.getMode() === 'source') {
+			this.logger.debug('[KB Preview] Switching to reading mode');
+			const state = view.leaf.getViewState();
+			if (state.state) {
+				state.state.mode = 'preview';
+				await view.leaf.setViewState(state);
+			}
+			// Longer delay when switching modes
+			setTimeout(() => {
+				this.injectKBPreviewDirectly(view, filePath);
+			}, 200);
+		} else {
+			// Already in reading mode, inject after short delay
+			this.logger.debug('[KB Preview] Will inject after delay', { filePath });
+			setTimeout(() => {
+				this.injectKBPreviewDirectly(view, filePath);
+			}, 100);
 		}
-
-		// Mark as pending injection (prevent duplicate scheduling)
-		previewSizer.setAttribute('data-kb-preview-injected', 'true');
-
-		this.logger.debug('[KB Preview] Scheduling injection', { file: filePath });
-
-		// Defer injection to allow DOM to be fully constructed
-		requestAnimationFrame(() => {
-			// Double-check we haven't already inserted containers
-			if (previewSizer.querySelector('.kb-preview-before')) {
-				this.logger.debug('[KB Preview] Containers already exist', { file: filePath });
-				return;
-			}
-
-			const { before, after } = generatePreviewHtml(frontmatter);
-			this.logger.debug('[KB Preview] Generated HTML', {
-				file: filePath,
-				beforeLength: before.length,
-				afterLength: after.length,
-				beforePreview: before.substring(0, 300),
-				afterPreview: after.substring(0, 300)
-			});
-
-			// Find the first and last content sections (avoiding virtual scroll pushers)
-			const sections = previewSizer.querySelectorAll('.markdown-preview-section');
-			this.logger.debug('[KB Preview] Found sections', { file: filePath, count: sections.length });
-
-			if (sections.length === 0) {
-				this.logger.debug('[KB Preview] No sections found, retrying...', { file: filePath });
-				// Retry after another frame if sections aren't ready
-				requestAnimationFrame(() => {
-					const retrySections = previewSizer.querySelectorAll('.markdown-preview-section');
-					this.logger.debug('[KB Preview] Retry found sections', { file: filePath, count: retrySections.length });
-					this.doInjection(previewSizer as HTMLElement, retrySections, before, after, filePath);
-				});
-				return;
-			}
-
-			this.doInjection(previewSizer as HTMLElement, sections, before, after, filePath);
-		});
 	}
 
-	/**
-	 * Actually perform the DOM injection
-	 */
-	private doInjection(
-		previewSizer: HTMLElement,
-		sections: NodeListOf<Element>,
-		before: string,
-		after: string,
-		filePath: string
-	): void {
-		if (sections.length === 0) {
-			this.logger.debug('[KB Preview] Still no sections, giving up', { file: filePath });
-			return;
-		}
-
-		this.logger.debug('[KB Preview] Performing injection', {
-			file: filePath,
-			sectionCount: sections.length,
-			firstSectionClass: sections[0].className,
-			parentNodeType: sections[0].parentNode?.nodeName
-		});
-
-		if (before) {
-			const beforeContainer = createDiv({ cls: 'kb-preview-before' });
-			beforeContainer.innerHTML = before;
-			// Insert before the first content section
-			const inserted = sections[0].parentNode?.insertBefore(beforeContainer, sections[0]);
-			this.logger.debug('[KB Preview] Inserted before container', {
-				file: filePath,
-				success: !!inserted,
-				containerInDOM: previewSizer.contains(beforeContainer)
-			});
-		}
-
-		if (after) {
-			const afterContainer = createDiv({ cls: 'kb-preview-after' });
-			afterContainer.innerHTML = after;
-			// Insert after the last content section
-			const lastSection = sections[sections.length - 1];
-			const inserted = lastSection.parentNode?.insertBefore(afterContainer, lastSection.nextSibling);
-			this.logger.debug('[KB Preview] Inserted after container', {
-				file: filePath,
-				success: !!inserted,
-				containerInDOM: previewSizer.contains(afterContainer)
-			});
-		}
-
-		this.logger.debug('[KB Preview] Injection complete', { file: filePath });
-	}
 
 	// Store observer references for cleanup
 	private kbPreviewObservers: Map<string, MutationObserver> = new Map();
@@ -581,19 +490,28 @@ export default class KBConverterPlugin extends Plugin {
 			existingObserver.disconnect();
 		}
 
-		const observer = new MutationObserver((mutations) => {
-			// Check if our containers were removed
-			const hasBefore = previewSizer.querySelector('.kb-preview-before');
-			const hasAfter = previewSizer.querySelector('.kb-preview-after');
+		const observer = new MutationObserver(() => {
+			// Only re-inject a container if it SHOULD exist (non-empty HTML) and
+			// is missing. Checking presence alone loops forever when one side is
+			// empty: performInjection never creates it, every mutation re-fires.
+			const missingBefore = !!before && !previewSizer.querySelector('.kb-preview-before');
+			const missingAfter = !!after && !previewSizer.querySelector('.kb-preview-after');
 
-			if (!hasBefore || !hasAfter) {
-				// Only re-inject if KB Preview is still enabled for this file
-				if (this.isKBPreviewEnabled(filePath)) {
-					this.logger.debug('[KB Preview] Re-injecting after scroll', { file: filePath });
-					this.performInjection(previewSizer, before, after, filePath);
-					this.hidePreamble(previewSizer, filePath);
-				}
+			if (!missingBefore && !missingAfter) {
+				return;
 			}
+
+			// Only re-inject if KB Preview is still enabled for this file
+			if (!this.isKBPreviewEnabled(filePath)) {
+				return;
+			}
+
+			// Pause the observer so our own DOM writes don't re-trigger it
+			observer.disconnect();
+			this.logger.debug('[KB Preview] Re-injecting after scroll', { file: filePath });
+			this.performInjection(previewSizer, before, after, filePath);
+			this.hidePreamble(previewSizer, filePath);
+			observer.observe(previewSizer, { childList: true, subtree: false });
 		});
 
 		observer.observe(previewSizer, {
@@ -659,8 +577,8 @@ export default class KBConverterPlugin extends Plugin {
 
 			// Determine doc_type - detect from filename, fallback to existing
 			// Filename detection takes precedence since it's more reliable
-			const detectedDocType = this.detectDocType(file.basename);
-			const docType = detectedDocType !== 'howto' ? detectedDocType : (existingKbExport.doc_type || 'howto');
+			const detectedDocType = this.detectDocTypeFromName(file.basename);
+			const docType = detectedDocType || existingKbExport.doc_type || 'howto';
 
 			this.logger.debug('Existing kb_export from frontmatter:', {
 				hasFrontmatter: !!frontmatter,
@@ -753,9 +671,10 @@ export default class KBConverterPlugin extends Plugin {
 	}
 
 	/**
-	 * Detect document type from filename or title
+	 * Detect document type from filename keywords, or null if none match.
+	 * Shared by Process KB Notes and template auto-apply.
 	 */
-	private detectDocType(basename: string): 'howto' | 'procedure' | 'faq' | 'runbook' {
+	private detectDocTypeFromName(basename: string): 'howto' | 'procedure' | 'faq' | 'runbook' | null {
 		const lowerName = basename.toLowerCase();
 
 		if (lowerName.includes('procedure')) {
@@ -771,12 +690,28 @@ export default class KBConverterPlugin extends Plugin {
 			return 'howto';
 		}
 
-		// Default
-		return 'howto';
+		return null;
 	}
 
 	async loadSettings() {
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+	}
+
+	/**
+	 * Resolve true if the path is free, or the user approves overwriting it
+	 */
+	private async confirmOverwrite(path: string): Promise<boolean> {
+		if (!await this.app.vault.adapter.exists(path)) {
+			return true;
+		}
+		return new Promise<boolean>(resolve => {
+			new ConfirmModal(
+				this.app,
+				`File "${path}" already exists. Overwrite?`,
+				() => resolve(true),
+				() => resolve(false)
+			).open();
+		});
 	}
 
 	async saveSettings() {
@@ -797,6 +732,10 @@ export default class KBConverterPlugin extends Plugin {
 			const transcludeResolver = new TranscludeResolver(this.app);
 			content = await transcludeResolver.resolve(content, file);
 			this.logger.debug(`Content after transclude resolution: ${content.length} chars`);
+
+			// 1b. Convert Obsidian image embeds to standard markdown images
+			// (must happen before parsing, or the wiki-link plugin strips them)
+			content = convertImageEmbedsToMarkdown(content);
 
 			// 2. Parse markdown with remark (includes callout transformation and frontmatter extraction)
 			const { ast, frontmatter } = parseMarkdown(content, {
@@ -844,23 +783,13 @@ export default class KBConverterPlugin extends Plugin {
 			}
 
 			// 5. Check if file exists and prompt for overwrite
-			const fileExists = await this.app.vault.adapter.exists(outputPath);
-
-			const saveFile = async () => {
-				await this.app.vault.adapter.writeBinary(outputPath, Buffer.from(docxBuffer));
-				new Notice(`Exported to ${outputPath}`);
-			};
-
-			if (fileExists) {
-				new ConfirmModal(
-					this.app,
-					`File "${outputPath}" already exists. Overwrite?`,
-					saveFile,
-					() => new Notice('Export cancelled')
-				).open();
-			} else {
-				await saveFile();
+			if (!await this.confirmOverwrite(outputPath)) {
+				new Notice('Export cancelled');
+				return;
 			}
+
+			await this.app.vault.adapter.writeBinary(outputPath, docxBuffer);
+			new Notice(`Exported to ${outputPath}`);
 
 		} catch (error) {
 			console.error('Export failed:', error);
@@ -894,9 +823,13 @@ export default class KBConverterPlugin extends Plugin {
 
 				const basename = file.name.replace(/\.docx$/i, '');
 
-				// Convert DOCX to Markdown
+				// Convert DOCX to Markdown (honoring the image handling setting)
 				const converter = new DocxToMdConverter(this.logger);
-				const result = await converter.convert(buffer, basename);
+				const result = await converter.convert(
+					buffer,
+					basename,
+					this.settings.importSettings.imageHandling
+				);
 
 				// Determine output location
 				const activeFile = this.app.workspace.getActiveFile();
@@ -997,29 +930,28 @@ export default class KBConverterPlugin extends Plugin {
 		const importSettings = this.settings.importSettings;
 
 		switch (importSettings.imageLinkFormat) {
-			case 'markdown-absolute':
+			case 'markdown-absolute': {
 				// Absolute path from vault root
 				const absolutePath = assetsFolder ? `${assetsFolder}/${filename}` : filename;
 				return `![](/${absolutePath})`;
-			case 'markdown-relative':
-				// Relative path from markdown file location
+			}
+			case 'markdown-relative': {
+				// Relative path from the markdown file's folder. assetsFolder is
+				// vault-relative and already includes any document subfolder.
 				let relativePath: string;
-				if (importSettings.assetsLocation === 'same') {
+				if (assetsFolder === outputFolder) {
 					relativePath = `./${filename}`;
-				} else if (importSettings.assetsLocation === 'custom') {
-					// Need to compute relative path from outputFolder to custom path
-					// For simplicity, use absolute-style relative path
-					relativePath = assetsFolder ? `./${assetsFolder}/${filename}` : `./${filename}`;
+				} else if (outputFolder && assetsFolder.startsWith(outputFolder + '/')) {
+					relativePath = `./${assetsFolder.slice(outputFolder.length + 1)}/${filename}`;
+				} else if (!outputFolder && assetsFolder) {
+					// Markdown at vault root, assets in a subfolder
+					relativePath = `./${assetsFolder}/${filename}`;
 				} else {
-					// subfolder - relative to markdown location
-					const folderName = importSettings.assetsFolderName || '_assets';
-					if (importSettings.createDocumentSubfolder) {
-						relativePath = `./${folderName}/${filename.split('-')[0]}/${filename}`;
-					} else {
-						relativePath = `./${folderName}/${filename}`;
-					}
+					// Assets folder is elsewhere in the vault - use a root path
+					return `![](/${assetsFolder}/${filename})`;
 				}
 				return `![](${relativePath})`;
+			}
 			case 'wikilink':
 			default:
 				// Obsidian wiki-link format
@@ -1036,6 +968,15 @@ export default class KBConverterPlugin extends Plugin {
 		outputFolder: string
 	) {
 		this.logger.info(`Saving conversion result for ${basename}`);
+
+		// Confirm overwrite up front, before any images are written
+		const mdPath = normalizePath(
+			outputFolder ? `${outputFolder}/${basename}.md` : `${basename}.md`
+		);
+		if (!await this.confirmOverwrite(mdPath)) {
+			new Notice('Import cancelled');
+			return;
+		}
 
 		// Compute assets folder based on settings
 		const assetsFolder = this.computeAssetsFolder(basename, outputFolder);
@@ -1054,10 +995,7 @@ export default class KBConverterPlugin extends Plugin {
 			// Save all images
 			for (const image of result.images) {
 				const imagePath = normalizePath(`${assetsFolder}/${image.filename}`);
-				await this.app.vault.adapter.writeBinary(
-					imagePath,
-					Buffer.from(image.data)
-				);
+				await this.app.vault.adapter.writeBinary(imagePath, image.data);
 				this.logger.debug(`Saved image: ${imagePath}`);
 			}
 
@@ -1097,20 +1035,12 @@ export default class KBConverterPlugin extends Plugin {
 			}
 		}
 
-		// Save the markdown file
-		const mdPath = normalizePath(
-			outputFolder ? `${outputFolder}/${basename}.md` : `${basename}.md`
-		);
-
+		// Save the markdown file (overwrite already confirmed above)
 		this.logger.info(`Saving markdown to ${mdPath}`);
 
-		// Check if file already exists
-		if (await this.app.vault.adapter.exists(mdPath)) {
-			this.logger.warn(`File already exists: ${mdPath}, will overwrite`);
-			const existingFile = this.app.vault.getAbstractFileByPath(mdPath);
-			if (existingFile instanceof TFile) {
-				await this.app.vault.modify(existingFile, markdown);
-			}
+		const existingFile = this.app.vault.getAbstractFileByPath(mdPath);
+		if (existingFile instanceof TFile) {
+			await this.app.vault.modify(existingFile, markdown);
 		} else {
 			await this.app.vault.create(mdPath, markdown);
 		}
@@ -1147,21 +1077,6 @@ export default class KBConverterPlugin extends Plugin {
 				console.log('Templater processing skipped:', error.message);
 			}
 		}
-	}
-
-	/**
-	 * Find an image file anywhere in the vault by filename
-	 */
-	async findImage(filename: string): Promise<TFile | null> {
-		const files = this.app.vault.getFiles();
-		return files.find(f => f.name === filename) || null;
-	}
-
-	/**
-	 * Get the binary content of an image file
-	 */
-	async getImageBuffer(file: TFile): Promise<ArrayBuffer> {
-		return await this.app.vault.readBinary(file);
 	}
 
 	/**
@@ -1203,27 +1118,17 @@ export default class KBConverterPlugin extends Plugin {
 	 * Detect template type from filename and return template content
 	 */
 	private async getTemplateForFilename(basename: string): Promise<string | null> {
-		const lowerName = basename.toLowerCase();
 		const { templateBasePath, templateNames } = this.settings.importSettings;
 
-		let templateName: string | null = null;
-
-		// Check for keywords in filename
-		if (lowerName.includes('how-to') || lowerName.includes('howto') || lowerName.includes('how to')) {
-			templateName = templateNames.howto;
-			this.logger.debug(`Detected How-To template for: ${basename}`);
-		} else if (lowerName.includes('procedure')) {
-			templateName = templateNames.procedure;
-			this.logger.debug(`Detected Procedure template for: ${basename}`);
-		} else if (lowerName.includes('runbook')) {
-			templateName = templateNames.runbook;
-			this.logger.debug(`Detected Runbook template for: ${basename}`);
-		}
+		// Reuse doc-type detection; only howto/procedure/runbook have templates
+		const docType = this.detectDocTypeFromName(basename);
+		const templateName = docType && docType !== 'faq' ? templateNames[docType] : null;
 
 		if (!templateName) {
 			this.logger.debug(`No template match for filename: ${basename}`);
 			return null;
 		}
+		this.logger.debug(`Detected ${docType} template for: ${basename}`);
 
 		const templatePath = `${templateBasePath}/${templateName}`;
 
@@ -1255,9 +1160,10 @@ export default class KBConverterPlugin extends Plugin {
 		content = content.replace(/<%=\s*tp\.file\.title\s*%>/g, '[Title]');
 		content = content.replace(/<%=\s*tp\.date\.now\([^)]*\)\s*%>/g, new Date().toISOString().split('T')[0]);
 
-		// Replace prompt blocks with placeholder
-		content = content.replace(/<%\s*tp\.system\.prompt\([^)]*\)\s*%>/g, '[Enter value]');
+		// Replace prompt blocks: the default-value form must run first, or the
+		// general pattern consumes everything and the default is never used
 		content = content.replace(/<%\s*tp\.system\.prompt\([^)]*,\s*"([^"]*)"\)\s*%>/g, '$1');
+		content = content.replace(/<%\s*tp\.system\.prompt\([^)]*\)\s*%>/g, '[Enter value]');
 
 		// Replace cursor blocks
 		content = content.replace(/<%\s*tp\.file\.cursor\([^)]*\)\s*%>/g, '');

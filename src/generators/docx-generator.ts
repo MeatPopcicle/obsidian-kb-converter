@@ -5,48 +5,44 @@ import {
 	TextRun,
 	HeadingLevel,
 	Table,
-	TableRow,
-	TableCell,
-	WidthType,
-	AlignmentType,
 	BorderStyle,
 	ShadingType,
 	ImageRun,
-	convertInchesToTwip,
-	IImageOptions,
-	IStylesOptions,
+	ExternalHyperlink,
 	TableOfContents
 } from 'docx';
-
-// Company template styles (from company-reference.docx)
-const COMPANY_STYLES = {
-	// Fonts
-	bodyFont: 'Tenorite',
-	codeFont: 'Consolas',
-
-	// Sizes (in half-points, so 22 = 11pt)
-	bodySize: 22,
-	heading1Size: 32,  // 16pt
-	heading2Size: 28,  // 14pt
-	heading3Size: 24,  // 12pt
-	heading4Size: 24,  // 12pt
-	heading5Size: 24,  // 12pt
-	heading6Size: 24,  // 12pt
-
-	// Colors
-	headingColor: '4F81BD',  // Blue accent
-	bodyColor: '000000',     // Black
-	linkColor: '4F81BD',     // Blue accent
-};
-import { Root, Content, Paragraph as MdParagraph, Heading, Text, Strong, Emphasis, InlineCode, Code, List, ListItem, Table as MdTable, TableRow as MdTableRow, TableCell as MdTableCell, Image, Link } from 'mdast';
+import { Root, Content, Paragraph as MdParagraph, Heading, List, ListItem } from 'mdast';
 import { Callout } from '../parsers/callout-plugin';
 import { KBConverterSettings } from '../settings';
+import { COMPANY_STYLES } from './company-styles';
 import { createCalloutParagraphs } from './callout-styles';
 import { createStyledTable } from './table-styles';
 import { createCodeBlock } from './code-styles';
 import { createFrontmatterSections } from './frontmatter-sections';
 import { extractKBSections } from '../utils/section-extractor';
+import { extractTextFromNodes } from '../utils/mdast-text';
 import { KBExportFrontmatter } from '../types/document-schemas';
+
+type InlineChild = TextRun | ImageRun | ExternalHyperlink;
+
+interface InlineFormatting {
+	bold?: boolean;
+	italics?: boolean;
+	strike?: boolean;
+}
+
+// Map file extensions to docx ImageRun types; formats the docx library
+// cannot embed (webp, ico, svg without fallback) are skipped with a warning
+const IMAGE_TYPE_BY_EXTENSION: Record<string, 'png' | 'jpg' | 'gif' | 'bmp'> = {
+	png: 'png',
+	jpg: 'jpg',
+	jpeg: 'jpg',
+	gif: 'gif',
+	bmp: 'bmp',
+};
+
+// Maximum rendered image width in pixels (roughly page width at 96 DPI)
+const MAX_IMAGE_WIDTH = 600;
 
 export interface ImageResolver {
 	resolve(filename: string): Promise<{ buffer: ArrayBuffer; width?: number; height?: number } | null>;
@@ -55,7 +51,6 @@ export interface ImageResolver {
 export interface GenerateOptions {
 	frontmatter?: Record<string, unknown>;
 	stripBodyHeader?: boolean;
-	customFieldOrder?: string[];
 	generateTableOfContents?: boolean;
 }
 
@@ -63,8 +58,6 @@ export class DocxGenerator {
 	private children: (Paragraph | Table)[] = [];
 	private settings: KBConverterSettings;
 	private imageResolver: ImageResolver | null;
-	private numbering: any[] = [];
-	private currentListId = 0;
 	private skipNextList = false;  // Flag to skip TOC list
 	private headingLevelOffset = 0;  // Offset to apply to body headings (for frontmatter mode)
 
@@ -93,10 +86,7 @@ export class DocxGenerator {
 				extracted
 			);
 
-			const { before, after } = createFrontmatterSections(
-				mergedFrontmatter,
-				options.customFieldOrder
-			);
+			const { before, after } = createFrontmatterSections(mergedFrontmatter);
 
 			// Insert title first (first element of before array)
 			if (before.length > 0) {
@@ -148,10 +138,7 @@ export class DocxGenerator {
 			this.headingLevelOffset = 1;
 		}
 
-		// Note: stripRelatedDocumentsSection is no longer needed here
-		// as extractKBSections already removes KB sections including Related Documents
-
-		// 4. Process body content
+		// 4. Process body content (KB sections already stripped by the extractor)
 		for (const node of nodesToProcess) {
 			await this.processNode(node);
 		}
@@ -242,7 +229,9 @@ export class DocxGenerator {
 			}]
 		});
 
-		return await Packer.toBuffer(doc);
+		const buffer = await Packer.toBuffer(doc);
+		// Packer returns a Node Buffer; hand back a clean ArrayBuffer slice
+		return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer;
 	}
 
 	private async processNode(node: Content | Callout): Promise<void> {
@@ -320,7 +309,7 @@ export class DocxGenerator {
 		});
 
 		// Check if this is a Table of Contents heading
-		const headingText = this.extractTextFromNodes(node.children).toLowerCase();
+		const headingText = extractTextFromNodes(node.children).toLowerCase();
 		if (headingText.includes('table of contents') || headingText === 'toc' || headingText === 'contents') {
 			// Set flag to skip the following list (TOC content)
 			this.skipNextList = true;
@@ -339,18 +328,6 @@ export class DocxGenerator {
 		}
 
 		return [headingParagraph];
-	}
-
-	private extractTextFromNodes(nodes: Content[]): string {
-		let text = '';
-		for (const node of nodes) {
-			if (node.type === 'text') {
-				text += node.value;
-			} else if ('children' in node && Array.isArray(node.children)) {
-				text += this.extractTextFromNodes(node.children as Content[]);
-			}
-		}
-		return text;
 	}
 
 	/**
@@ -414,8 +391,8 @@ export class DocxGenerator {
 		});
 	}
 
-	private processInlineContent(nodes: Content[], formatting: { bold?: boolean; italics?: boolean } = {}): (TextRun | ImageRun)[] {
-		const runs: (TextRun | ImageRun)[] = [];
+	private processInlineContent(nodes: Content[], formatting: InlineFormatting = {}): InlineChild[] {
+		const runs: InlineChild[] = [];
 
 		for (const node of nodes) {
 			switch (node.type) {
@@ -423,7 +400,8 @@ export class DocxGenerator {
 					runs.push(new TextRun({
 						text: node.value,
 						bold: formatting.bold,
-						italics: formatting.italics
+						italics: formatting.italics,
+						strike: formatting.strike
 					}));
 					break;
 
@@ -443,6 +421,14 @@ export class DocxGenerator {
 					}));
 					break;
 
+				case 'delete':
+					// GFM strikethrough
+					runs.push(...this.processInlineContent(node.children, {
+						...formatting,
+						strike: true
+					}));
+					break;
+
 				case 'inlineCode':
 					runs.push(new TextRun({
 						text: node.value,
@@ -450,6 +436,7 @@ export class DocxGenerator {
 						size: this.settings.codeBlockStyle.fontSize * 2, // Half-points
 						bold: formatting.bold,
 						italics: formatting.italics,
+						strike: formatting.strike,
 						shading: {
 							type: ShadingType.SOLID,
 							color: this.settings.codeBlockStyle.background
@@ -457,10 +444,27 @@ export class DocxGenerator {
 					}));
 					break;
 
-				case 'link':
-					// For now, just include the text with current formatting
-					runs.push(...this.processInlineContent(node.children, formatting));
+				case 'link': {
+					const linkText = extractTextFromNodes(node.children as Content[]) || node.url;
+					if (node.url && /^[a-z][a-z0-9+.-]*:/i.test(node.url)) {
+						// External URL - emit a real hyperlink
+						runs.push(new ExternalHyperlink({
+							link: node.url,
+							children: [new TextRun({
+								text: linkText,
+								bold: formatting.bold,
+								italics: formatting.italics,
+								strike: formatting.strike,
+								color: COMPANY_STYLES.linkColor,
+								underline: {}
+							})]
+						}));
+					} else {
+						// Relative/anchor link - keep the text only
+						runs.push(...this.processInlineContent(node.children, formatting));
+					}
 					break;
+				}
 
 				case 'break':
 					runs.push(new TextRun({ break: 1 }));
@@ -472,7 +476,8 @@ export class DocxGenerator {
 						runs.push(new TextRun({
 							text: node.value,
 							bold: formatting.bold,
-							italics: formatting.italics
+							italics: formatting.italics,
+							strike: formatting.strike
 						}));
 					}
 					break;
@@ -482,21 +487,14 @@ export class DocxGenerator {
 		return runs;
 	}
 
-	private async processInlineContentAsync(nodes: Content[]): Promise<(TextRun | ImageRun)[]> {
-		const runs: (TextRun | ImageRun)[] = [];
+	private async processInlineContentAsync(nodes: Content[]): Promise<InlineChild[]> {
+		const runs: InlineChild[] = [];
 
 		for (const node of nodes) {
 			if (node.type === 'image' && this.imageResolver) {
-				const imageData = await this.imageResolver.resolve(node.url);
-				if (imageData) {
-					runs.push(new ImageRun({
-						data: imageData.buffer,
-						transformation: {
-							width: imageData.width || 400,
-							height: imageData.height || 300
-						},
-						type: 'png'  // Will be detected from buffer
-					}));
+				const imageRun = await this.createImageRun(node.url, node.alt);
+				if (imageRun) {
+					runs.push(imageRun);
 				}
 			} else {
 				runs.push(...this.processInlineContent([node]));
@@ -506,16 +504,54 @@ export class DocxGenerator {
 		return runs;
 	}
 
-	private async processList(node: List): Promise<void> {
+	/**
+	 * Build an ImageRun from a vault image reference.
+	 * Display size preserves the natural aspect ratio; an Obsidian-style
+	 * width override (![[img.png|400]], carried through the alt text) wins,
+	 * otherwise natural width capped at MAX_IMAGE_WIDTH.
+	 */
+	private async createImageRun(url: string, alt?: string | null): Promise<ImageRun | null> {
+		const extension = (url.split('.').pop() || '').toLowerCase();
+		const imageType = IMAGE_TYPE_BY_EXTENSION[extension];
+		if (!imageType) {
+			console.warn(`[KB-Converter] Skipping image with unsupported format for DOCX: ${url}`);
+			return null;
+		}
+
+		const imageData = await this.imageResolver!.resolve(url);
+		if (!imageData) {
+			return null;
+		}
+
+		const naturalWidth = imageData.width;
+		const naturalHeight = imageData.height;
+		const aspect = naturalWidth && naturalHeight ? naturalHeight / naturalWidth : 0.75;
+
+		const requestedWidth = alt && /^\d+$/.test(alt) ? parseInt(alt) : undefined;
+		const displayWidth = requestedWidth || Math.min(naturalWidth || 400, MAX_IMAGE_WIDTH);
+		const displayHeight = Math.round(displayWidth * aspect);
+
+		return new ImageRun({
+			data: imageData.buffer,
+			transformation: {
+				width: displayWidth,
+				height: displayHeight
+			},
+			type: imageType
+		});
+	}
+
+	private async processList(node: List, depth: number = 0): Promise<void> {
 		const isOrdered = node.ordered || false;
+		const start = node.start ?? 1;
 
 		for (let i = 0; i < node.children.length; i++) {
 			const item = node.children[i];
-			await this.processListItem(item, isOrdered, i);
+			await this.processListItem(item, isOrdered, start + i, depth);
 		}
 	}
 
-	private async processListItem(node: ListItem, isOrdered: boolean, index: number, depth: number = 0): Promise<void> {
+	private async processListItem(node: ListItem, isOrdered: boolean, itemNumber: number, depth: number): Promise<void> {
 		for (const child of node.children) {
 			if (child.type === 'paragraph') {
 				const runs = await this.processInlineContentAsync(child.children);
@@ -524,7 +560,7 @@ export class DocxGenerator {
 				this.children.push(new Paragraph({
 					children: [
 						new TextRun({
-							text: isOrdered ? `${index + 1}. ` : '• '
+							text: isOrdered ? `${itemNumber}. ` : '• '
 						}),
 						...runs
 					],
@@ -536,17 +572,8 @@ export class DocxGenerator {
 				}));
 			} else if (child.type === 'list') {
 				// Nested list - increment depth
-				await this.processListWithDepth(child, depth + 1);
+				await this.processList(child, depth + 1);
 			}
-		}
-	}
-
-	private async processListWithDepth(node: List, depth: number): Promise<void> {
-		const isOrdered = node.ordered || false;
-
-		for (let i = 0; i < node.children.length; i++) {
-			const item = node.children[i];
-			await this.processListItem(item, isOrdered, i, depth);
 		}
 	}
 }

@@ -239,6 +239,31 @@ export class KBConverterSettingTab extends PluginSettingTab {
 					});
 			});
 
+		// Frontmatter export sections
+		new Setting(containerEl)
+			.setName('Render frontmatter sections')
+			.setDesc('Render kb_export frontmatter as structured document sections (Purpose, Scope, etc.) on export')
+			.addToggle(toggle => {
+				toggle
+					.setValue(this.plugin.settings.frontmatterExport.enabled)
+					.onChange(async (value) => {
+						this.plugin.settings.frontmatterExport.enabled = value;
+						await this.plugin.saveSettings();
+					});
+			});
+
+		new Setting(containerEl)
+			.setName('Strip duplicate title heading')
+			.setDesc('Remove the first H1 from the body when the title comes from frontmatter')
+			.addToggle(toggle => {
+				toggle
+					.setValue(this.plugin.settings.frontmatterExport.stripDuplicateHeader)
+					.onChange(async (value) => {
+						this.plugin.settings.frontmatterExport.stripDuplicateHeader = value;
+						await this.plugin.saveSettings();
+					});
+			});
+
 		// Table of Contents
 		new Setting(containerEl)
 			.setName('Generate Table of Contents')

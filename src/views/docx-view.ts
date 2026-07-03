@@ -35,7 +35,7 @@ export class DocxView extends FileView {
 		await this.renderDocx(file);
 	}
 
-	async onUnloadFile(file: TFile): Promise<void> {
+	async onUnloadFile(_file: TFile): Promise<void> {
 		this.contentEl.empty();
 	}
 
@@ -60,7 +60,7 @@ export class DocxView extends FileView {
 	async renderDocx(file: TFile): Promise<void> {
 		try {
 			const buffer = await this.app.vault.readBinary(file);
-			await docxPreview.renderAsync(buffer, this.previewContainer, null, {
+			await docxPreview.renderAsync(buffer, this.previewContainer, undefined, {
 				className: 'docx-preview-body',
 				inWrapper: true,
 				ignoreWidth: false,

@@ -1,5 +1,5 @@
 import { Plugin } from 'unified';
-import { Root, Text, Paragraph } from 'mdast';
+import { Root, Text } from 'mdast';
 import { visit } from 'unist-util-visit';
 
 export interface WikiLinkOptions {
@@ -80,22 +80,19 @@ export const wikiLinkPlugin: Plugin<[WikiLinkOptions?], Root> = (options = { mod
 };
 
 /**
- * Resolve Obsidian image embeds to file references
+ * Convert Obsidian image embeds to standard markdown images so they survive
+ * parsing and reach the DOCX generator as image nodes.
  *
- * Transforms ![[image.png]] or ![[image.png|400]] to image info
- * Returns array of {filename, width?} objects found in text
+ * ![[image.png]] becomes ![](<image.png>) and ![[image.png|400]] becomes
+ * ![400](<image.png>). The optional width lands in the alt text, where the
+ * generator picks it up. Angle brackets keep filenames with spaces parseable.
+ *
+ * Must run BEFORE the wiki-link plugin, which would otherwise strip the
+ * [[...]] portion and leave a stray "!".
  */
-export function extractImageEmbeds(text: string): Array<{ filename: string; width?: number }> {
-	const imagePattern = /!\[\[([^\]|]+)(?:\|(\d+))?\]\]/g;
-	const images: Array<{ filename: string; width?: number }> = [];
-
-	let match;
-	while ((match = imagePattern.exec(text)) !== null) {
-		images.push({
-			filename: match[1],
-			width: match[2] ? parseInt(match[2]) : undefined
-		});
-	}
-
-	return images;
+export function convertImageEmbedsToMarkdown(content: string): string {
+	const imageEmbedPattern = /!\[\[([^\]|]+\.(?:png|jpe?g|gif|svg|webp|bmp|ico))(?:\|(\d+))?\]\]/gi;
+	return content.replace(imageEmbedPattern, (_match, filename: string, width?: string) => {
+		return `![${width || ''}](<${filename.trim()}>)`;
+	});
 }

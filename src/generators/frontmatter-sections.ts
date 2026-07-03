@@ -15,27 +15,18 @@ import {
 } from 'docx';
 import {
 	KBExportFrontmatter,
-	DetailedContent,
 	FlexibleField,
 	ListItem,
-	WikiLink,
-	UrlLink,
 	LabeledGroup,
 	RevisionEntry,
 	FrontmatterFieldConfig,
-	DOCUMENT_FIELD_CONFIGS
+	DOCUMENT_FIELD_CONFIGS,
+	isDetailedContent,
+	isUrlLink,
+	isLabeledGroup,
+	isListItem
 } from '../types/document-schemas';
-
-// Company template styles (must match docx-generator.ts)
-const COMPANY_STYLES = {
-	bodyFont: 'Tenorite',
-	bodySize: 22,
-	heading1Size: 32,
-	heading2Size: 28,
-	heading3Size: 24,
-	headingColor: '4F81BD',
-	bodyColor: '000000',
-};
+import { COMPANY_STYLES } from './company-styles';
 
 /**
  * Result of frontmatter section generation
@@ -52,8 +43,7 @@ export interface FrontmatterSectionsResult {
  * Returns sections split into "before body" and "after body"
  */
 export function createFrontmatterSections(
-	frontmatter: Record<string, unknown>,
-	customFieldOrder?: string[]
+	frontmatter: Record<string, unknown>
 ): FrontmatterSectionsResult {
 	const before: (Paragraph | Table)[] = [];
 	const after: (Paragraph | Table)[] = [];
@@ -63,7 +53,7 @@ export function createFrontmatterSections(
 	if (!kbExport) {
 		// No kb_export namespace - check for flat structure (backwards compatibility)
 		if (frontmatter.doc_type || frontmatter.title) {
-			return createFrontmatterSectionsFlat(frontmatter, customFieldOrder);
+			return createFrontmatterSectionsFlat(frontmatter);
 		}
 		return { before, after };
 	}
@@ -121,8 +111,7 @@ function renderField(config: FrontmatterFieldConfig, value: unknown): (Paragraph
  * Backwards compatibility - handle flat frontmatter structure
  */
 function createFrontmatterSectionsFlat(
-	frontmatter: Record<string, unknown>,
-	customFieldOrder?: string[]
+	frontmatter: Record<string, unknown>
 ): FrontmatterSectionsResult {
 	const before: (Paragraph | Table)[] = [];
 	const after: (Paragraph | Table)[] = [];
@@ -156,41 +145,6 @@ function createFrontmatterSectionsFlat(
 }
 
 /**
- * Check if an object is a DetailedContent (summary + labeled groups)
- */
-function isDetailedContent(obj: unknown): obj is DetailedContent {
-	return typeof obj === 'object' && obj !== null && 'summary' in obj && 'details' in obj;
-}
-
-/**
- * Check if an object is a WikiLink
- */
-function isWikiLink(obj: unknown): obj is WikiLink {
-	return typeof obj === 'object' && obj !== null && 'link' in obj && !('url' in obj);
-}
-
-/**
- * Check if an object is a UrlLink
- */
-function isUrlLink(obj: unknown): obj is UrlLink {
-	return typeof obj === 'object' && obj !== null && 'url' in obj && 'title' in obj;
-}
-
-/**
- * Check if an object is a LabeledGroup
- */
-function isLabeledGroup(obj: unknown): obj is LabeledGroup {
-	return typeof obj === 'object' && obj !== null && 'label' in obj && 'items' in obj;
-}
-
-/**
- * Check if a value is a ListItem (string, WikiLink, or UrlLink)
- */
-function isListItem(value: unknown): value is ListItem {
-	return typeof value === 'string' || isWikiLink(value) || isUrlLink(value);
-}
-
-/**
  * Format a ListItem as display text
  */
 function formatListItem(item: ListItem): string {
@@ -213,6 +167,11 @@ function formatListItem(item: ListItem): string {
  */
 function renderFlexibleField(value: FlexibleField): Paragraph[] {
 	const paragraphs: Paragraph[] = [];
+
+	// YAML can hand us numbers/booleans (e.g. version: 1.0) - treat as text
+	if (typeof value === 'number' || typeof value === 'boolean') {
+		value = String(value);
+	}
 
 	// Form 4: DetailedContent → paragraph + labeled groups (check before array)
 	if (isDetailedContent(value)) {
@@ -267,24 +226,26 @@ function renderFlexibleField(value: FlexibleField): Paragraph[] {
  * Create revision history table
  */
 function createRevisionHistoryTable(history: RevisionEntry[]): Table {
+	// Only show the Reviewed By column when at least one entry uses it
+	const hasReviewedBy = history.some(entry => entry.reviewed_by);
+
+	const headerLabels = hasReviewedBy
+		? ['Version', 'Date', 'Author', 'Reviewed By', 'Description']
+		: ['Version', 'Date', 'Author', 'Description'];
+
 	const headerRow = new TableRow({
-		children: [
-			createTableCell('Version', true),
-			createTableCell('Date', true),
-			createTableCell('Author', true),
-			createTableCell('Description', true),
-		],
+		children: headerLabels.map(label => createTableCell(label, true)),
 		tableHeader: true
 	});
 
-	const dataRows = history.map(entry => new TableRow({
-		children: [
-			createTableCell(entry.version),
-			createTableCell(entry.date),
-			createTableCell(entry.author),
-			createTableCell(entry.description || ''),
-		]
-	}));
+	const dataRows = history.map(entry => {
+		const values = hasReviewedBy
+			? [entry.version, entry.date, entry.author, entry.reviewed_by || '', entry.description || '']
+			: [entry.version, entry.date, entry.author, entry.description || ''];
+		return new TableRow({
+			children: values.map(value => createTableCell(value))
+		});
+	});
 
 	return new Table({
 		rows: [headerRow, ...dataRows],
@@ -292,13 +253,13 @@ function createRevisionHistoryTable(history: RevisionEntry[]): Table {
 	});
 }
 
-function createTableCell(text: string, isHeader = false): TableCell {
+function createTableCell(text: unknown, isHeader = false): TableCell {
 	return new TableCell({
 		children: [
 			new Paragraph({
 				children: [
 					new TextRun({
-						text,
+						text: text === undefined || text === null ? '' : String(text),
 						font: COMPANY_STYLES.bodyFont,
 						size: COMPANY_STYLES.bodySize,
 						bold: isHeader,

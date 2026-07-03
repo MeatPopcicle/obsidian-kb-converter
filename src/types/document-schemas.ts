@@ -91,6 +91,59 @@ export interface DocumentFrontmatter {
 }
 
 /**
+ * Central registry of KB fields: canonical key, display label, and the
+ * heading-text prefixes that identify the field in body content.
+ * The section extractor, KB Preview, and DOCX export all derive from this,
+ * so adding a field or an alternate heading spelling is a one-place change.
+ * Prefixes are matched case-insensitively with startsWith; order matters
+ * (first match wins), so keep more specific prefixes before general ones.
+ */
+export const KB_FIELD_REGISTRY: Array<{ key: string; label: string; prefixes: string[] }> = [
+	{ key: 'purpose', label: 'Purpose', prefixes: ['purpose'] },
+	{ key: 'scope', label: 'Scope', prefixes: ['scope'] },
+	{ key: 'prerequisites', label: 'Prerequisites', prefixes: ['prerequisite'] },
+	{ key: 'dependencies', label: 'Dependencies', prefixes: ['dependencies', 'dependency'] },
+	{ key: 'related_documents', label: 'Related Documents', prefixes: ['related document', 'related'] },
+];
+
+/**
+ * Match a heading text against the KB field registry.
+ * Returns the canonical field key or null.
+ */
+export function matchKBFieldByHeading(headingText: string): string | null {
+	const normalized = headingText.toLowerCase().trim();
+	for (const field of KB_FIELD_REGISTRY) {
+		if (field.prefixes.some(prefix => normalized.startsWith(prefix))) {
+			return field.key;
+		}
+	}
+	return null;
+}
+
+/**
+ * Type guards for FlexibleField forms, shared by the DOCX and HTML renderers
+ */
+export function isDetailedContent(obj: unknown): obj is DetailedContent {
+	return typeof obj === 'object' && obj !== null && 'summary' in obj && 'details' in obj;
+}
+
+export function isWikiLink(obj: unknown): obj is WikiLink {
+	return typeof obj === 'object' && obj !== null && 'link' in obj && !('url' in obj);
+}
+
+export function isUrlLink(obj: unknown): obj is UrlLink {
+	return typeof obj === 'object' && obj !== null && 'url' in obj && 'title' in obj;
+}
+
+export function isLabeledGroup(obj: unknown): obj is LabeledGroup {
+	return typeof obj === 'object' && obj !== null && 'label' in obj && 'items' in obj;
+}
+
+export function isListItem(value: unknown): value is ListItem {
+	return typeof value === 'string' || isWikiLink(value) || isUrlLink(value);
+}
+
+/**
  * Field metadata for rendering in DOCX
  */
 export interface FrontmatterFieldConfig {

@@ -5,15 +5,16 @@
 
 import {
 	KBExportFrontmatter,
-	DetailedContent,
 	FlexibleField,
 	ListItem,
-	WikiLink,
-	UrlLink,
 	LabeledGroup,
 	RevisionEntry,
 	FrontmatterFieldConfig,
-	DOCUMENT_FIELD_CONFIGS
+	DOCUMENT_FIELD_CONFIGS,
+	isDetailedContent,
+	isUrlLink,
+	isLabeledGroup,
+	isListItem
 } from '../types/document-schemas';
 
 /**
@@ -173,41 +174,6 @@ function renderHeading(text: string, level: number): string {
 }
 
 /**
- * Check if an object is a DetailedContent (summary + labeled groups)
- */
-function isDetailedContent(obj: unknown): obj is DetailedContent {
-	return typeof obj === 'object' && obj !== null && 'summary' in obj && 'details' in obj;
-}
-
-/**
- * Check if an object is a WikiLink
- */
-function isWikiLink(obj: unknown): obj is WikiLink {
-	return typeof obj === 'object' && obj !== null && 'link' in obj && !('url' in obj);
-}
-
-/**
- * Check if an object is a UrlLink
- */
-function isUrlLink(obj: unknown): obj is UrlLink {
-	return typeof obj === 'object' && obj !== null && 'url' in obj && 'title' in obj;
-}
-
-/**
- * Check if an object is a LabeledGroup
- */
-function isLabeledGroup(obj: unknown): obj is LabeledGroup {
-	return typeof obj === 'object' && obj !== null && 'label' in obj && 'items' in obj;
-}
-
-/**
- * Check if a value is a ListItem (string, WikiLink, or UrlLink)
- */
-function isListItem(value: unknown): value is ListItem {
-	return typeof value === 'string' || isWikiLink(value) || isUrlLink(value);
-}
-
-/**
  * Format a ListItem as HTML
  */
 function formatListItem(item: ListItem): string {
@@ -230,6 +196,11 @@ function formatListItem(item: ListItem): string {
  * - LabeledGroup[]: renders as labeled sub-sections (bold label + items)
  */
 function renderFlexibleField(value: FlexibleField): string {
+	// YAML can hand us numbers/booleans (e.g. version: 1.0) - treat as text
+	if (typeof value === 'number' || typeof value === 'boolean') {
+		value = String(value);
+	}
+
 	// Form 4: DetailedContent → paragraph + labeled groups (check before array)
 	if (isDetailedContent(value)) {
 		const parts: string[] = [];
@@ -292,6 +263,8 @@ function renderFlexibleField(value: FlexibleField): string {
  * Create revision history table
  */
 function renderRevisionHistoryTable(history: RevisionEntry[]): string {
+	// Only show the Reviewed By column when at least one entry uses it
+	const hasReviewedBy = history.some(entry => entry.reviewed_by);
 	const parts: string[] = [];
 
 	parts.push('<table class="kb-preview-table">');
@@ -300,6 +273,9 @@ function renderRevisionHistoryTable(history: RevisionEntry[]): string {
 	parts.push('<th>Version</th>');
 	parts.push('<th>Date</th>');
 	parts.push('<th>Author</th>');
+	if (hasReviewedBy) {
+		parts.push('<th>Reviewed By</th>');
+	}
 	parts.push('<th>Description</th>');
 	parts.push('</tr>');
 	parts.push('</thead>');
@@ -310,6 +286,9 @@ function renderRevisionHistoryTable(history: RevisionEntry[]): string {
 		parts.push(`<td>${escapeHtml(entry.version)}</td>`);
 		parts.push(`<td>${escapeHtml(entry.date)}</td>`);
 		parts.push(`<td>${escapeHtml(entry.author)}</td>`);
+		if (hasReviewedBy) {
+			parts.push(`<td>${escapeHtml(entry.reviewed_by || '')}</td>`);
+		}
 		parts.push(`<td>${escapeHtml(entry.description || '')}</td>`);
 		parts.push('</tr>');
 	}
@@ -321,10 +300,10 @@ function renderRevisionHistoryTable(history: RevisionEntry[]): string {
 }
 
 /**
- * Escape HTML special characters
+ * Escape HTML special characters (coerces non-strings, e.g. YAML numbers)
  */
-function escapeHtml(text: string): string {
-	return text
+function escapeHtml(text: unknown): string {
+	return String(text === undefined || text === null ? '' : text)
 		.replace(/&/g, '&amp;')
 		.replace(/</g, '&lt;')
 		.replace(/>/g, '&gt;')

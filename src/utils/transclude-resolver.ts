@@ -51,9 +51,10 @@ export class TranscludeResolver {
 			replacements.push({ original: fullMatch, replacement });
 		}
 
-		// Apply replacements
+		// Apply replacements (function form so "$" sequences in the
+		// replacement text are inserted literally, not as replace patterns)
 		for (const { original, replacement } of replacements) {
-			result = result.replace(original, replacement);
+			result = result.replace(original, () => replacement);
 		}
 
 		return result;
