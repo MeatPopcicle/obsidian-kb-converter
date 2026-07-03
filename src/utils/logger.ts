@@ -14,9 +14,14 @@ export class Logger {
 	private fileReady = false;
 	private appendsSinceTrimCheck = 0;
 
-	constructor(app: App) {
+	/**
+	 * @param pluginDir - the plugin's actual folder (manifest.dir), so the log
+	 * lands next to the plugin regardless of what the folder/symlink is named
+	 */
+	constructor(app: App, pluginDir?: string) {
 		this.app = app;
-		this.logPath = normalizePath('.obsidian/plugins/kb-converter/kb-converter.log');
+		const dir = pluginDir || '.obsidian/plugins/kb-converter';
+		this.logPath = normalizePath(`${dir}/kb-converter.log`);
 	}
 
 	private timestamp(): string {

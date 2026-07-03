@@ -26,8 +26,8 @@ export default class KBConverterPlugin extends Plugin {
 	async onload() {
 		await this.loadSettings();
 
-		// Initialize logger
-		this.logger = new Logger(this.app);
+		// Initialize logger (manifest.dir = actual plugin folder, symlink-name safe)
+		this.logger = new Logger(this.app, this.manifest.dir);
 		this.logger.info('KB Converter plugin loading...');
 
 		// Register the DOCX view for inline preview
