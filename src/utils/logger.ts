@@ -13,6 +13,7 @@ export class Logger {
 	private writing = false;
 	private fileReady = false;
 	private appendsSinceTrimCheck = 0;
+	private debugEnabled = false;
 
 	/**
 	 * @param pluginDir - the plugin's actual folder (manifest.dir), so the log
@@ -61,7 +62,16 @@ export class Logger {
 		this.enqueue(this.formatMessage('ERROR', message, error));
 	}
 
+	/**
+	 * Enable or disable debug output. Info/warn/error always log; debug is
+	 * gated so normal use does not fill the log with preview/scroll chatter.
+	 */
+	setDebugEnabled(enabled: boolean) {
+		this.debugEnabled = enabled;
+	}
+
 	debug(message: string, data?: any) {
+		if (!this.debugEnabled) return;
 		console.log(`[KB-Converter DEBUG] ${message}`, data !== undefined ? data : '');
 		this.enqueue(this.formatMessage('DEBUG', message, data));
 	}

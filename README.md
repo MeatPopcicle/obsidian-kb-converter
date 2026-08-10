@@ -66,6 +66,14 @@ Every content field accepts a plain string, a list of items (strings or `{title,
 | Toggle KB Preview mode | Show/hide structured sections in reading mode |
 | Clear KB Converter log file | Reset the plugin log |
 
+## Settings notes
+
+Settings are stored by Obsidian in the plugin's `data.json`. This repository is symlinked into more than one vault (Vault-Ahead and Vault-Test), and those vaults therefore **share a single `data.json`**: changing a setting in one vault changes it in the other. Keep that in mind when testing settings changes.
+
+The DOCX styling values (callout colors, code block styling, table styling) have no controls in the settings tab and are edited directly in `data.json`. The table style also drives the KB Preview revision-history table, so the preview reflects what the exported document will look like.
+
+Destructive actions are always confirmed: overwriting an existing file on export or import, deleting the source DOCX after conversion, clearing the log, and resetting settings to defaults. There is no preference to turn confirmation off.
+
 ## Development
 
 ```bash
@@ -76,4 +84,6 @@ npm run build   # typecheck (tsc --noEmit) + production bundle to main.js
 
 Releases are built by GitHub Actions when a `v*` tag is pushed (`main.js`, `manifest.json`, `styles.css` attached to the release).
 
-The plugin logs to `.obsidian/plugins/kb-converter/kb-converter.log` inside the vault; the log is capped at a few thousand lines automatically.
+The plugin logs to `kb-converter.log` inside its own plugin folder in the vault; the log is capped at a few thousand lines automatically. Info, warning, and error lines are always written; debug detail is off by default and enabled with the "Debug logging" setting under Advanced.
+
+UI code follows the cross-plugin UI rulebook: shared `notify`/`notifyProgress` feedback (`src/notify.ts`), shared confirmation modals (`src/modals.ts`), design tokens declared on the `kbc-root` container class, and a single `kbc-` CSS prefix. Both shared modules are copied from `obsidian-ui-kit-demo` and move to `obsidian-core-utilities` when the shared kit lands there. See `docs/rulebook-migration.md` for the audit that drove this.

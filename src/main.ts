@@ -1,5 +1,8 @@
-import { App, Modal, Notice, Plugin, TFile, normalizePath, MarkdownView, setIcon } from 'obsidian';
+import { Plugin, TFile, normalizePath, MarkdownView, setIcon } from 'obsidian';
 import { KBConverterSettings, DEFAULT_SETTINGS, KBConverterSettingTab } from './settings';
+import { ConfirmModal } from './modals';
+import { notify, notifyProgress, ProgressNotice } from './notify';
+import { COMPANY_STYLES } from './generators/company-styles';
 import { parseMarkdown } from './parsers/markdown-parser';
 import { DocxGenerator } from './generators/docx-generator';
 import { VaultImageResolver } from './utils/image-resolver';
@@ -28,6 +31,7 @@ export default class KBConverterPlugin extends Plugin {
 
 		// Initialize logger (manifest.dir = actual plugin folder, symlink-name safe)
 		this.logger = new Logger(this.app, this.manifest.dir);
+		this.logger.setDebugEnabled(this.settings.debugLogging);
 		this.logger.info('KB Converter plugin loading...');
 
 		// Register the DOCX view for inline preview
@@ -66,8 +70,16 @@ export default class KBConverterPlugin extends Plugin {
 			id: 'clear-log',
 			name: 'Clear KB Converter log file',
 			callback: () => {
-				this.logger.clear();
-				new Notice('Log file cleared');
+				new ConfirmModal(this.app, {
+					title: 'Clear the log file?',
+					body: 'All recorded diagnostic output is discarded. This cannot be undone.',
+					ctaText: 'Clear log',
+					danger: true,
+					onConfirm: async () => {
+						await this.logger.clear();
+						notify('Log file cleared', 'success');
+					}
+				}).open();
 			}
 		});
 
@@ -150,7 +162,7 @@ export default class KBConverterPlugin extends Plugin {
 						const willEnable = !this.isKBPreviewEnabled(filePath);
 						this.toggleKBPreview(filePath);
 						// Update toggle button state
-						const toggleBtn = view.containerEl.querySelector('.kb-preview-toggle') as HTMLElement;
+						const toggleBtn = view.containerEl.querySelector('.kbc-preview-toggle') as HTMLElement;
 						if (toggleBtn) {
 							this.updateToggleState(toggleBtn, filePath);
 						}
@@ -174,9 +186,9 @@ export default class KBConverterPlugin extends Plugin {
 		this.kbPreviewObservers.clear();
 
 		// Remove injected preview containers and unhide preamble elements
-		document.querySelectorAll('.kb-preview-before, .kb-preview-after').forEach(el => el.remove());
-		document.querySelectorAll('.kb-preview-hidden').forEach(el => el.classList.remove('kb-preview-hidden'));
-		document.querySelectorAll('.kb-preview-toggle').forEach(el => el.remove());
+		document.querySelectorAll('.kbc-preview-before, .kbc-preview-after').forEach(el => el.remove());
+		document.querySelectorAll('.kbc-preview-hidden').forEach(el => el.classList.remove('kbc-preview-hidden'));
+		document.querySelectorAll('.kbc-preview-toggle').forEach(el => el.remove());
 
 		console.log('KB Converter plugin unloaded');
 	}
@@ -208,12 +220,6 @@ export default class KBConverterPlugin extends Plugin {
 	 * Add KB Preview toggle button to a markdown view
 	 */
 	private addKBPreviewToggle(view: MarkdownView): void {
-		const headerEl = view.containerEl.querySelector('.view-actions');
-		if (!headerEl) {
-			this.logger.debug('[KB Preview] No view-actions found');
-			return;
-		}
-
 		// Check if this file has kb_export in frontmatter
 		const file = view.file;
 		if (!file) {
@@ -225,7 +231,7 @@ export default class KBConverterPlugin extends Plugin {
 		const hasKbExport = cache?.frontmatter?.kb_export !== undefined;
 
 		// Remove existing toggle if file doesn't have kb_export
-		const existingToggle = headerEl.querySelector('.kb-preview-toggle');
+		const existingToggle = view.containerEl.querySelector('.kbc-preview-toggle');
 		if (!hasKbExport) {
 			if (existingToggle) {
 				existingToggle.remove();
@@ -242,23 +248,9 @@ export default class KBConverterPlugin extends Plugin {
 
 		this.logger.debug('[KB Preview] Adding toggle button (kb_export found)');
 
-		const toggleBtn = createEl('button', {
-			cls: 'kb-preview-toggle clickable-icon view-action',
-			attr: { 'aria-label': 'Toggle KB Preview' }
-		});
-		setIcon(toggleBtn, 'file-text');
-
-		// Set initial state
-		if (view.file) {
-			this.updateToggleState(toggleBtn, view.file.path);
-		}
-
-		toggleBtn.addEventListener('click', async (e) => {
-			e.preventDefault();
-			e.stopPropagation();
-
-			this.logger.debug('[KB Preview] Button click event fired');
-
+		// addAction is the sanctioned API for view header buttons; the plugin
+		// does not insert its own elements into core's .view-actions
+		const toggleBtn = view.addAction('file-text', 'Toggle KB Preview', async () => {
 			if (!view.file) {
 				this.logger.debug('[KB Preview] No file in view');
 				return;
@@ -274,18 +266,22 @@ export default class KBConverterPlugin extends Plugin {
 
 			await this.applyKBPreviewState(view, filePath, willEnable);
 		});
+		toggleBtn.addClass('kbc-preview-toggle');
 
-		// Insert at the beginning of view-actions
-		headerEl.insertBefore(toggleBtn, headerEl.firstChild);
+		this.updateToggleState(toggleBtn, file.path);
 		this.logger.debug('[KB Preview] Toggle button added');
 	}
 
 	/**
-	 * Update toggle button visual state
+	 * Update toggle button visual state.
+	 * State is signalled by icon and label as well as color, so the active
+	 * state is not conveyed by color alone.
 	 */
 	private updateToggleState(toggleBtn: HTMLElement, filePath: string): void {
 		const isEnabled = this.isKBPreviewEnabled(filePath);
 		toggleBtn.toggleClass('is-active', isEnabled);
+		setIcon(toggleBtn, isEnabled ? 'file-check' : 'file-text');
+		toggleBtn.setAttribute('aria-pressed', String(isEnabled));
 		toggleBtn.setAttribute('aria-label', isEnabled ? 'KB Preview: On' : 'KB Preview: Off');
 	}
 
@@ -393,7 +389,7 @@ export default class KBConverterPlugin extends Plugin {
 
 		h2Elements.forEach(h2 => {
 			// Skip headings in our injected preview containers
-			if (h2.closest('.kb-preview-before') || h2.closest('.kb-preview-after')) {
+			if (h2.closest('.kbc-preview-before') || h2.closest('.kbc-preview-after')) {
 				return;
 			}
 			const text = h2.textContent?.trim();
@@ -415,12 +411,13 @@ export default class KBConverterPlugin extends Plugin {
 		filePath: string
 	): void {
 		// Remove existing containers first
-		previewSizer.querySelector('.kb-preview-before')?.remove();
-		previewSizer.querySelector('.kb-preview-after')?.remove();
+		previewSizer.querySelector('.kbc-preview-before')?.remove();
+		previewSizer.querySelector('.kbc-preview-after')?.remove();
 
 		if (before) {
 			const beforeContainer = document.createElement('div');
-			beforeContainer.className = 'kb-preview-before';
+			beforeContainer.className = 'kbc-root kbc-preview-before';
+			this.applyExportPalette(beforeContainer);
 			beforeContainer.innerHTML = before;
 			previewSizer.insertBefore(beforeContainer, previewSizer.firstChild);
 			this.logger.debug('[KB Preview] Inserted before container', { file: filePath });
@@ -428,11 +425,30 @@ export default class KBConverterPlugin extends Plugin {
 
 		if (after) {
 			const afterContainer = document.createElement('div');
-			afterContainer.className = 'kb-preview-after';
+			afterContainer.className = 'kbc-root kbc-preview-after';
+			this.applyExportPalette(afterContainer);
 			afterContainer.innerHTML = after;
 			previewSizer.appendChild(afterContainer);
 			this.logger.debug('[KB Preview] Inserted after container', { file: filePath });
 		}
+	}
+
+	/**
+	 * Publish the DOCX export palette to a preview container as custom properties.
+	 *
+	 * The preview exists to show what the exported document will look like, so its
+	 * brand colors have to come from the same constants the DOCX generator uses
+	 * rather than being duplicated in the stylesheet. These values live in
+	 * TypeScript (COMPANY_STYLES and the table style setting), which makes them
+	 * genuinely dynamic, so setting them inline is the sanctioned escape hatch;
+	 * styles.css then refers only to the custom properties.
+	 */
+	private applyExportPalette(container: HTMLElement): void {
+		const table = this.settings.tableStyle;
+		container.style.setProperty('--kbc-brand-heading', `#${COMPANY_STYLES.headingColor}`);
+		container.style.setProperty('--kbc-table-header-bg', `#${table.headerBackground}`);
+		container.style.setProperty('--kbc-table-header-text', `#${table.headerTextColor}`);
+		container.style.setProperty('--kbc-table-border', `#${table.borderColor}`);
 	}
 
 	/**
@@ -442,14 +458,14 @@ export default class KBConverterPlugin extends Plugin {
 	 */
 	private hidePreamble(previewSizer: HTMLElement, filePath: string): void {
 		// Find the first H1 in body content (not in our injected containers)
-		const h1 = previewSizer.querySelector('h1:not(.kb-preview-before h1)');
+		const h1 = previewSizer.querySelector('h1:not(.kbc-preview-before h1)');
 		if (!h1) {
 			this.logger.debug('[KB Preview] No H1 found to hide', { file: filePath });
 			return;
 		}
 
 		// Hide the H1 itself
-		(h1 as HTMLElement).classList.add('kb-preview-hidden');
+		(h1 as HTMLElement).classList.add('kbc-preview-hidden');
 		this.logger.debug('[KB Preview] Hidden H1', { file: filePath, text: h1.textContent?.substring(0, 50) });
 
 		// Walk siblings after the H1's container, hiding until we hit an element with a heading
@@ -459,7 +475,7 @@ export default class KBConverterPlugin extends Plugin {
 
 		while (current) {
 			// Stop if we hit our injected containers
-			if (current.classList.contains('kb-preview-before') || current.classList.contains('kb-preview-after')) {
+			if (current.classList.contains('kbc-preview-before') || current.classList.contains('kbc-preview-after')) {
 				current = current.nextElementSibling;
 				continue;
 			}
@@ -469,7 +485,7 @@ export default class KBConverterPlugin extends Plugin {
 				break;
 			}
 
-			(current as HTMLElement).classList.add('kb-preview-hidden');
+			(current as HTMLElement).classList.add('kbc-preview-hidden');
 			this.logger.debug('[KB Preview] Hidden preamble element', { file: filePath, tag: current.tagName });
 			current = current.nextElementSibling;
 		}
@@ -494,8 +510,8 @@ export default class KBConverterPlugin extends Plugin {
 			// Only re-inject a container if it SHOULD exist (non-empty HTML) and
 			// is missing. Checking presence alone loops forever when one side is
 			// empty: performInjection never creates it, every mutation re-fires.
-			const missingBefore = !!before && !previewSizer.querySelector('.kb-preview-before');
-			const missingAfter = !!after && !previewSizer.querySelector('.kb-preview-after');
+			const missingBefore = !!before && !previewSizer.querySelector('.kbc-preview-before');
+			const missingAfter = !!after && !previewSizer.querySelector('.kbc-preview-after');
 
 			if (!missingBefore && !missingAfter) {
 				return;
@@ -535,12 +551,12 @@ export default class KBConverterPlugin extends Plugin {
 		}
 
 		// Remove containers
-		view.containerEl.querySelector('.kb-preview-before')?.remove();
-		view.containerEl.querySelector('.kb-preview-after')?.remove();
+		view.containerEl.querySelector('.kbc-preview-before')?.remove();
+		view.containerEl.querySelector('.kbc-preview-after')?.remove();
 
 		// Unhide preamble elements
-		view.containerEl.querySelectorAll('.kb-preview-hidden').forEach(el => {
-			el.classList.remove('kb-preview-hidden');
+		view.containerEl.querySelectorAll('.kbc-preview-hidden').forEach(el => {
+			el.classList.remove('kbc-preview-hidden');
 		});
 	}
 
@@ -568,7 +584,7 @@ export default class KBConverterPlugin extends Plugin {
 			// This indicates corrupted YAML that would be lost
 			if (hasFrontmatterDelimiters && !frontmatter) {
 				this.logger.error('Frontmatter parsing failed - file has YAML delimiters but content could not be parsed');
-				new Notice('Error: Frontmatter YAML appears to be malformed. Please fix the YAML syntax first.', 8000);
+				notify('Frontmatter YAML appears to be malformed. Fix the YAML syntax first.', 'error');
 				return;
 			}
 
@@ -659,14 +675,14 @@ export default class KBConverterPlugin extends Plugin {
 			await this.app.vault.modify(file, newContent);
 
 			const extractedCount = extracted.foundInBody.size;
-			new Notice(`KB Notes processed: ${extractedCount} section(s) extracted to frontmatter`);
+			notify(`KB Notes processed: ${extractedCount} section(s) extracted to frontmatter`, 'success');
 			this.logger.info(`KB Notes processed: ${extractedCount} sections extracted`, {
 				extracted: Array.from(extracted.foundInBody)
 			});
 
 		} catch (error) {
 			this.logger.error('Failed to process KB Notes', error);
-			new Notice(`Failed to process KB Notes: ${error.message}`);
+			notify(`Failed to process KB Notes: ${error.message}`, 'error');
 		}
 	}
 
@@ -698,29 +714,44 @@ export default class KBConverterPlugin extends Plugin {
 	}
 
 	/**
+	 * Ask the user to approve a destructive action. Resolves false when the
+	 * modal is dismissed any other way.
+	 */
+	private confirmDanger(title: string, body: string, ctaText: string): Promise<boolean> {
+		return new Promise<boolean>(resolve => {
+			new ConfirmModal(this.app, {
+				title,
+				body,
+				ctaText,
+				danger: true,
+				onConfirm: () => resolve(true),
+				onCancel: () => resolve(false)
+			}).open();
+		});
+	}
+
+	/**
 	 * Resolve true if the path is free, or the user approves overwriting it
 	 */
 	private async confirmOverwrite(path: string): Promise<boolean> {
 		if (!await this.app.vault.adapter.exists(path)) {
 			return true;
 		}
-		return new Promise<boolean>(resolve => {
-			new ConfirmModal(
-				this.app,
-				`File "${path}" already exists. Overwrite?`,
-				() => resolve(true),
-				() => resolve(false)
-			).open();
-		});
+		return this.confirmDanger(
+			'Overwrite existing file?',
+			`"${path}" already exists and will be replaced. This cannot be undone.`,
+			'Overwrite'
+		);
 	}
 
 	async saveSettings() {
 		await this.saveData(this.settings);
+		this.logger.setDebugEnabled(this.settings.debugLogging);
 	}
 
 	async exportToDocx(file: TFile) {
 		this.logger.info(`Export to DOCX initiated: ${file.path}`);
-		new Notice(`Exporting ${file.name} to DOCX...`);
+		const progress = notifyProgress(`Exporting ${file.name}`);
 
 		try {
 			// Read markdown content
@@ -784,16 +815,16 @@ export default class KBConverterPlugin extends Plugin {
 
 			// 5. Check if file exists and prompt for overwrite
 			if (!await this.confirmOverwrite(outputPath)) {
-				new Notice('Export cancelled');
+				progress.finish('Export cancelled');
 				return;
 			}
 
 			await this.app.vault.adapter.writeBinary(outputPath, docxBuffer);
-			new Notice(`Exported to ${outputPath}`);
+			progress.finish(`Exported to ${outputPath}`);
 
 		} catch (error) {
-			console.error('Export failed:', error);
-			new Notice(`Export failed: ${error.message}`);
+			this.logger.error('Export failed', error);
+			progress.fail(`Export failed: ${error.message}`);
 		}
 	}
 
@@ -813,7 +844,7 @@ export default class KBConverterPlugin extends Plugin {
 			}
 
 			this.logger.info(`File selected: ${file.name}, size: ${file.size} bytes`);
-			new Notice(`Importing ${file.name}...`);
+			const progress = notifyProgress(`Importing ${file.name}`);
 
 			try {
 				// Read the file as ArrayBuffer
@@ -837,11 +868,11 @@ export default class KBConverterPlugin extends Plugin {
 				this.logger.info(`Output folder: ${outputFolder || '(vault root)'}`);
 
 				// Save result
-				await this.saveConversionResult(result, basename, outputFolder);
+				await this.saveConversionResult(result, basename, outputFolder, progress);
 
 			} catch (error) {
 				this.logger.error('Import failed', error);
-				new Notice(`Import failed: ${error.message}`);
+				progress.fail(`Import failed: ${error.message}`);
 			}
 		};
 
@@ -854,7 +885,7 @@ export default class KBConverterPlugin extends Plugin {
 	 */
 	async convertDocxFromVault(file: TFile) {
 		this.logger.info(`Converting DOCX from vault: ${file.path}`);
-		new Notice(`Converting ${file.name}...`);
+		const progress = notifyProgress(`Converting ${file.name}`);
 
 		try {
 			// Read the file from vault
@@ -871,17 +902,27 @@ export default class KBConverterPlugin extends Plugin {
 			const result = await converter.convert(buffer, basename, imageHandling);
 
 			// Save result
-			await this.saveConversionResult(result, basename, outputFolder);
+			await this.saveConversionResult(result, basename, outputFolder, progress);
 
-			// Delete source if enabled
+			// Delete source if enabled, always behind a confirmation
 			if (this.settings.importSettings.deleteSourceAfterConversion) {
-				await this.app.vault.delete(file);
-				this.logger.info(`Deleted source file: ${file.path}`);
+				const approved = await this.confirmDanger(
+					'Delete the original DOCX?',
+					`"${file.path}" will be permanently deleted from the vault. This cannot be undone.`,
+					'Delete'
+				);
+				if (approved) {
+					await this.app.vault.delete(file);
+					this.logger.info(`Deleted source file: ${file.path}`);
+					notify(`Deleted ${file.name}`, 'success');
+				} else {
+					this.logger.info(`Source deletion declined: ${file.path}`);
+				}
 			}
 
 		} catch (error) {
 			this.logger.error('Conversion failed', error);
-			new Notice(`Conversion failed: ${error.message}`);
+			progress.fail(`Conversion failed: ${error.message}`);
 		}
 	}
 
@@ -965,7 +1006,8 @@ export default class KBConverterPlugin extends Plugin {
 	async saveConversionResult(
 		result: { markdown: string; images: Array<{ filename: string; data: ArrayBuffer; contentType: string }> },
 		basename: string,
-		outputFolder: string
+		outputFolder: string,
+		progress?: ProgressNotice
 	) {
 		this.logger.info(`Saving conversion result for ${basename}`);
 
@@ -974,7 +1016,7 @@ export default class KBConverterPlugin extends Plugin {
 			outputFolder ? `${outputFolder}/${basename}.md` : `${basename}.md`
 		);
 		if (!await this.confirmOverwrite(mdPath)) {
-			new Notice('Import cancelled');
+			progress?.finish('Import cancelled');
 			return;
 		}
 
@@ -992,14 +1034,16 @@ export default class KBConverterPlugin extends Plugin {
 				this.logger.debug(`Created assets folder: ${normalizedAssetsPath}`);
 			}
 
-			// Save all images
-			for (const image of result.images) {
+			// Save all images, reporting incremental progress
+			for (let i = 0; i < result.images.length; i++) {
+				const image = result.images[i];
 				const imagePath = normalizePath(`${assetsFolder}/${image.filename}`);
 				await this.app.vault.adapter.writeBinary(imagePath, image.data);
 				this.logger.debug(`Saved image: ${imagePath}`);
+				progress?.update(i + 1, result.images.length);
 			}
 
-			new Notice(`Extracted ${result.images.length} images to ${assetsFolder}`);
+			this.logger.info(`Extracted ${result.images.length} images to ${assetsFolder}`);
 		}
 
 		// Transform image links based on settings
@@ -1051,7 +1095,11 @@ export default class KBConverterPlugin extends Plugin {
 			await this.app.workspace.getLeaf().openFile(newFile);
 		}
 
-		new Notice(`Converted to ${mdPath}`);
+		if (progress) {
+			progress.finish(`Converted to ${mdPath}`);
+		} else {
+			notify(`Converted to ${mdPath}`, 'success');
+		}
 		this.logger.info(`Conversion complete: ${mdPath}`);
 
 		// Check if Templater is available and trigger it
@@ -1179,47 +1227,5 @@ export default class KBConverterPlugin extends Plugin {
 		content = content.replace(/\n{3,}/g, '\n\n');
 
 		return content;
-	}
-}
-
-/**
- * Simple confirmation modal for overwrite prompts
- */
-class ConfirmModal extends Modal {
-	private message: string;
-	private onConfirm: () => void;
-	private onCancel: () => void;
-
-	constructor(app: App, message: string, onConfirm: () => void, onCancel: () => void) {
-		super(app);
-		this.message = message;
-		this.onConfirm = onConfirm;
-		this.onCancel = onCancel;
-	}
-
-	onOpen() {
-		const { contentEl } = this;
-		contentEl.createEl('p', { text: this.message });
-
-		const buttonContainer = contentEl.createDiv({ cls: 'modal-button-container' });
-
-		buttonContainer.createEl('button', { text: 'Cancel' })
-			.addEventListener('click', () => {
-				this.close();
-				this.onCancel();
-			});
-
-		const confirmBtn = buttonContainer.createEl('button', {
-			text: 'Overwrite',
-			cls: 'mod-warning'
-		});
-		confirmBtn.addEventListener('click', () => {
-			this.close();
-			this.onConfirm();
-		});
-	}
-
-	onClose() {
-		this.contentEl.empty();
 	}
 }

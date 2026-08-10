@@ -18,6 +18,10 @@ Audited 2026-08-09 against rules 1-11 of the Obsidian Plugin UI Rulebook (cold r
 | 10. Style Settings | 0 | No `@settings` block |
 | 11. Shared kit | 1 | Local `ConfirmModal` (`main.ts:1188-1225`) duplicates the kit's; no notify/modals reuse (overlaps rules 6/7) |
 
+## Status
+
+All ten checklist items were implemented on branch `fix/rulebook-compliance` (2026-08-09). The audit sections below are kept as the record of what was found and why each change was made. Two things remain open and are not code changes in this repo: the shared kit still lives in the demo rather than obsidian-core-utilities, so `src/notify.ts` and `src/modals.ts` are verbatim copies that should become imports when the kit lands (item 8); and the rulebook questions at the end of this document need decisions from the rulebook owner, in particular whether KB Preview gets a recorded core-DOM-injection exemption.
+
 ## Migration checklist (highest leverage first)
 
 1. **Adopt the notify wrapper and progress reporting** (rules 6, 11) - copy `notify.ts` from the demo verbatim, migrate all 15 bare `new Notice()` sites to `notify(message, kind)` so errors get the glyph prefix and 8s linger, and wrap export/import/convert in `notifyProgress` (single Notice updated in place; the image-save loop in `saveConversionResult` is the main beneficiary). Files: new `src/notify.ts`, `src/main.ts`. Size: **M**

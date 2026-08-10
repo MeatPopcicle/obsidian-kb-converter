@@ -170,7 +170,7 @@ function renderField(config: FrontmatterFieldConfig, value: unknown): string {
  * Render a heading
  */
 function renderHeading(text: string, level: number): string {
-	return `<h${level} class="kb-preview-h${level}">${escapeHtml(text)}</h${level}>`;
+	return `<h${level} class="kbc-preview-h${level}">${escapeHtml(text)}</h${level}>`;
 }
 
 /**
@@ -181,11 +181,11 @@ function formatListItem(item: ListItem): string {
 		return escapeHtml(item);
 	}
 	if (isUrlLink(item)) {
-		return `<a href="${escapeHtml(item.url)}" class="kb-preview-link external-link">${escapeHtml(item.title)}</a>`;
+		return `<a href="${escapeHtml(item.url)}" class="kbc-preview-link external-link">${escapeHtml(item.title)}</a>`;
 	}
 	// WikiLink - render as internal link style
 	const displayText = item.title || item.link;
-	return `<span class="kb-preview-wikilink">${escapeHtml(displayText)}</span>`;
+	return `<span class="kbc-preview-wikilink">${escapeHtml(displayText)}</span>`;
 }
 
 /**
@@ -204,14 +204,14 @@ function renderFlexibleField(value: FlexibleField): string {
 	// Form 4: DetailedContent → paragraph + labeled groups (check before array)
 	if (isDetailedContent(value)) {
 		const parts: string[] = [];
-		parts.push(`<p class="kb-preview-paragraph">${escapeHtml(value.summary)}</p>`);
+		parts.push(`<p class="kbc-preview-paragraph">${escapeHtml(value.summary)}</p>`);
 		for (const group of value.details) {
-			parts.push(`<div class="kb-preview-group">`);
-			parts.push(`<p class="kb-preview-label">${escapeHtml(group.label)}:</p>`);
-			parts.push('<ul class="kb-preview-list">');
+			parts.push(`<div class="kbc-preview-group">`);
+			parts.push(`<p class="kbc-preview-label">${escapeHtml(group.label)}:</p>`);
+			parts.push('<ul class="kbc-preview-list">');
 			for (const item of group.items) {
 				if (isListItem(item)) {
-					parts.push(`<li class="kb-preview-list-item">${formatListItem(item)}</li>`);
+					parts.push(`<li class="kbc-preview-list-item">${formatListItem(item)}</li>`);
 				}
 			}
 			parts.push('</ul>');
@@ -222,7 +222,7 @@ function renderFlexibleField(value: FlexibleField): string {
 
 	// Form 1: Simple string → paragraph
 	if (typeof value === 'string') {
-		return `<p class="kb-preview-paragraph">${escapeHtml(value)}</p>`;
+		return `<p class="kbc-preview-paragraph">${escapeHtml(value)}</p>`;
 	}
 
 	// Form 2 & 3: Array - check first element to determine type
@@ -231,12 +231,12 @@ function renderFlexibleField(value: FlexibleField): string {
 		if (isLabeledGroup(value[0])) {
 			const parts: string[] = [];
 			for (const group of value as LabeledGroup[]) {
-				parts.push(`<div class="kb-preview-group">`);
-				parts.push(`<p class="kb-preview-label">${escapeHtml(group.label)}:</p>`);
-				parts.push('<ul class="kb-preview-list">');
+				parts.push(`<div class="kbc-preview-group">`);
+				parts.push(`<p class="kbc-preview-label">${escapeHtml(group.label)}:</p>`);
+				parts.push('<ul class="kbc-preview-list">');
 				for (const item of group.items) {
 					if (isListItem(item)) {
-						parts.push(`<li class="kb-preview-list-item">${formatListItem(item)}</li>`);
+						parts.push(`<li class="kbc-preview-list-item">${formatListItem(item)}</li>`);
 					}
 				}
 				parts.push('</ul>');
@@ -246,10 +246,10 @@ function renderFlexibleField(value: FlexibleField): string {
 		}
 
 		// Form 2: ListItem[] → simple bullet list
-		const parts: string[] = ['<ul class="kb-preview-list">'];
+		const parts: string[] = ['<ul class="kbc-preview-list">'];
 		for (const item of value) {
 			if (isListItem(item)) {
-				parts.push(`<li class="kb-preview-list-item">${formatListItem(item)}</li>`);
+				parts.push(`<li class="kbc-preview-list-item">${formatListItem(item)}</li>`);
 			}
 		}
 		parts.push('</ul>');
@@ -267,7 +267,7 @@ function renderRevisionHistoryTable(history: RevisionEntry[]): string {
 	const hasReviewedBy = history.some(entry => entry.reviewed_by);
 	const parts: string[] = [];
 
-	parts.push('<table class="kb-preview-table">');
+	parts.push('<table class="kbc-preview-table">');
 	parts.push('<thead>');
 	parts.push('<tr>');
 	parts.push('<th>Version</th>');
