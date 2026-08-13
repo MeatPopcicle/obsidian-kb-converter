@@ -1,6 +1,6 @@
 {
 	"id": "kb-converter",
-	"name": "KB Converter",
+	"name": ".KB Converter",
 	"version": "0.1.6",
 	"minAppVersion": "1.5.0",
 	"description": "Bidirectional conversion between Obsidian Markdown and Microsoft Word (DOCX) with professional styling.",
