@@ -1,76 +1,329 @@
-# UI Inventory — kb-converter
+# UI Inventory: kb-converter
 
-Generated 2026-08-09 from commit b5561ee.
+## 0. Header
 
-## Summary
-KB Converter does bidirectional conversion between Obsidian Markdown and Microsoft Word DOCX, plus a frontmatter-driven "KB Preview" reading-mode overlay and a "Process KB Notes" command that extracts body sections into structured frontmatter. Its UI surfaces are: a settings tab (`src/settings.ts`), a custom `FileView` that renders `.docx` files inline with a toolbar (`src/views/docx-view.ts`), a header toggle button injected into any open Markdown view (`src/main.ts`), file-menu (right-click) context menu entries for export/import, a native `Modal` confirmation dialog for overwrite prompts, and `Notice` toasts for success/error/progress feedback. There is no ribbon icon and no status-bar item.
+- **Project**: obsidian-kb-converter (display name `.KB Converter`, manifest id `kb-converter`)
+- **Repo path**: `/home/gauol/Scratch/obsidian/obsidian-kb-converter`
+- **Branch**: `fix/rulebook-compliance`. This matters: the branch is NOT merged to main, and everything below describes the branch, not what a vault running main would show.
+- **Commit**: 87f65ea (2026-08-13), working tree clean
+- **Doc date**: 2026-09-19
+- **Supersedes**: the previous version of this file, generated 2026-08-09 from commit b5561ee, which described the pre-migration code and framed since-fixed issues as live violations. It was rewritten rather than edited because almost every specific in it (class names, color literals, feedback idioms, settings structure) is now wrong. See [[rulebook-migration]] for the audit that drove the change and for the per-item reasoning.
 
-## Settings surface
-- A settings tab exists at `src/settings.ts` (`KBConverterSettingTab extends PluginSettingTab`), built entirely with the native `Setting` API (`new Setting(containerEl)...`), not custom DOM.
-- Sectioning is a flat list of `containerEl.createEl('h2'|'h3'|'h4', {text: ...})` headings interspersed with `Setting` rows — there is no native `<details>`/collapsible mechanism and no custom accordion component. Sections, in display order:
-  - **Output** (h3): "Output directory" (dropdown: same/custom), conditionally "Custom output path" (text, shown only when custom is selected), "Wiki-link handling" (dropdown: remove/convert-to-text).
-  - Ungrouped (no heading, sits right after Output): "Render frontmatter sections" (toggle), "Strip duplicate title heading" (toggle), "Generate Table of Contents" (toggle).
-  - **KB Preview** (h3): "Enable KB Preview by default" (toggle).
-  - **Import Settings (DOCX → Markdown)** (h3): "Delete source after conversion" (toggle), "Image handling" (dropdown: extract/embed/ignore), then conditionally (only when `imageHandling === 'extract'`): "Assets location" (dropdown: subfolder/same/custom), conditionally "Assets folder name" (text, only for `subfolder`), conditionally "Custom assets path" (text, only for `custom`), conditionally "Create document subfolder" (toggle, hidden when `assetsLocation === 'same'`), "Image link format" (dropdown: wikilink/markdown-relative/markdown-absolute).
-  - **Source Document Callout** (h4, un-nested under Import despite the smaller heading level): "Insert source callout" (toggle), then conditionally "Callout type" (text, width hardcoded to `100px` via `text.inputEl.style.width = '100px'` at `src/settings.ts:432`) and "Callout title" (text).
-  - **Template Auto-Apply** (h4): "Auto-apply template" (toggle), then conditionally "Template folder" (text), "How-To template" (text), "Procedure template" (text), "Runbook template" (text).
-  - Notably absent from the settings UI entirely: the callout-color styles (`calloutStyles`), code-block style (`codeBlockStyle`), and table style (`tableStyle`) that live in `KBConverterSettings` (`src/settings.ts:79-91`) and drive DOCX export appearance — these are only editable by hand-editing `data.json`, there is no UI for them.
-- Persistence is exclusively Obsidian's `data.json` via `loadData()`/`saveData()` (`src/main.ts:696-719`); there is no external config file. Every control calls `saveSettings()` (which just does `saveData(this.settings)`) directly in its `onChange`, so there's no explicit "Save" action and no debounce. There are no read-only/async-populated fields and no danger-zone actions inside the settings tab itself — "delete source after conversion" is a toggle that governs later destructive behavior but isn't itself a confirmation-gated action. The dead-file class `kb-converter-settings` (styled in `styles.css:4`) is never applied by any element in `settings.ts` — the CSS rule is orphaned.
+### Confidence legend
 
-## Panel / view surfaces
-**DOCX inline preview view** — `src/views/docx-view.ts`, `DocxView extends FileView`, registered for the `docx` file extension (`registerExtensions(['docx'], DOCX_VIEW_TYPE)` in `src/main.ts:37`), so it opens automatically when a `.docx` file is opened in the vault (double-click, quick-switcher, etc.) — there is no dedicated command or ribbon icon to open it.
-  - Layout: a top toolbar (`docx-preview-toolbar`, flex row, right-aligned) with two plain `<button>` elements — "Convert to Markdown" (primary style) and "Open in External App" (secondary style) — above a scrollable preview container (`docx-preview-container`) that hosts the third-party `docx-preview` library's rendered output (`docxPreview.renderAsync`).
-  - Interaction pattern: two flat action buttons, no tabs/accordion/forms. Render failures degrade to an inline error `<div class="docx-preview-error">`.
-  - Rendering technology: vanilla DOM (`createDiv`/`createEl`); the document body itself is rendered by the external `docx-preview` npm package into raw HTML the plugin does not control beyond CSS overrides.
+Every visual claim below carries one of these labels:
 
-**KB Preview reading-mode overlay** — logic in `src/main.ts` (`addKBPreviewToggle`, `injectKBPreviewDirectly`, etc.), markup generated by `src/generators/html-section-generator.ts`. Opened via: a toggle button injected into the Markdown view's `.view-actions` header (only appears on notes whose frontmatter contains `kb_export`), or the "Toggle KB Preview mode" command.
-  - Layout: not a separate panel — it injects two `<div>` blocks (`kb-preview-before`, `kb-preview-after`) directly into the note's rendered reading-view DOM (before/after the body), built from headings (`kb-preview-h1/h2/h3`), paragraphs, labeled groups, bullet lists, and a revision-history `<table>`. The original H1 and any leading preamble content are hidden (`kb-preview-hidden`) rather than removed.
-  - Interaction pattern: a stateful toggle (in-memory `Map<filePath, boolean>`, not persisted) plus a `MutationObserver` per open file that re-injects the overlay if Obsidian's virtual scroll strips it out (`setupScrollPersistence`, `src/main.ts:481-524`) — this is a non-trivial DOM-patching pattern unique to this plugin, not a generic component.
-  - Rendering technology: vanilla DOM with raw `innerHTML` assignment of generator-produced HTML strings (`src/main.ts:424,432`).
+- **[VERIFIED-LIVE]**: seen or measured running in Obsidian, with the method stated.
+- **[TYPECHECKED]**: written and compiles, never rendered.
+- **[NEVER-RUN]**: never executed in Obsidian at all.
 
-**Overwrite confirmation modal** — `ConfirmModal` class at the bottom of `src/main.ts` (`src/main.ts:1188-1225`), a plain `Modal` subclass. Opened programmatically by `confirmOverwrite()` before any export/import that would clobber an existing file. Layout: one `<p>` message plus a `modal-button-container` with "Cancel" and a `mod-warning`-styled "Overwrite" button — no typed-name confirmation, single click confirms.
+**Read this before trusting anything below: there is not a single [VERIFIED-LIVE] claim in this document.** No part of commit 87f65ea has ever been rendered inside Obsidian by the session that wrote it. The build passes and a headless harness exercises a good deal of the logic, but rendering, layout, and interaction are unconfirmed. Section 11 states exactly what was checked and how.
 
-**File-menu (context menu) entries** — registered in `onload()` (`src/main.ts:90-116`): "Export to DOCX" (icon `file-output`) on `.md` files, "Convert to Markdown" (icon `file-input`) on `.docx` files. No custom menu UI, uses Obsidian's native `Menu`/`MenuItem` API.
+## 1. Surfaces and components
 
-**Commands (Command Palette only, no dedicated UI)**: `export-to-docx`, `import-docx` (opens a native OS file picker via a hidden `<input type=file>`, `src/main.ts:804-806`), `clear-log`, `process-kb-notes`, `toggle-kb-preview`.
+**Settings tab** ([TYPECHECKED], rendered headlessly, see section 11). `src/settings.ts`, `KBConverterSettingTab extends PluginSettingTab`, 582 lines. Native `Setting` API only, no custom DOM framework. Structure: six collapsible native `<details>` sections (Export, KB Preview, Import (DOCX to Markdown), Source document callout, Template auto-apply, Advanced), followed by a danger zone that is always visible. Section bodies hold 20 named settings total: dropdowns, toggles, and text fields, several of them conditional on a parent control and therefore triggering a full `display()` re-render. The Advanced section carries the debug logging toggle plus two read-only informational rows (the resolved log file path, and a note that DOCX styling is data.json only). There is no plugin-name heading: Obsidian renders the manifest name as the tab title.
 
-There is no status-bar item and no ribbon icon anywhere in the plugin.
+**Danger zone** ([TYPECHECKED]). A `div.kbc-danger-zone` with an error-colored border and heading at the bottom of the settings tab, holding the two destructive items: the "Delete source after conversion" toggle and the "Reset all settings" button.
 
-## Visual language
-- CSS class prefixes: `docx-preview-*` (DOCX view/toolbar), `kb-preview-*` (reading-mode overlay), plus two standalone classes `kb-converter-settings` (unused/orphaned) and `theme-dark` (used only as a dark-mode override selector). `styles.css` is 213 lines, 34 rule blocks.
-- Obsidian CSS variables used: `--background-modifier-border`, `--background-secondary`, `--interactive-accent`, `--interactive-accent-hover`, `--text-on-accent`, `--text-normal`, `--background-modifier-hover`, `--background-primary`, `--text-error`, `--link-color`.
-- Hardcoded values not derived from theme variables (raw material for the cohesion pass):
-  - Colors: `#4F81BD` (all three `kb-preview-h1/h2/h3` heading colors, `styles.css:113,121,129` — a fixed "company blue" that doesn't track light/dark theme or accent color), `#404040`/`white` (`kb-preview-table th` background/text, `styles.css:187-188`), `#000` (table `th` border), `#ccc` (table `td` border), `#505050`/`#555` (dark-mode table overrides, `styles.css:207,211`), `rgba(0, 0, 0, 0.3)` (docx-wrapper article/section box-shadow, `styles.css:71`).
-  - Pixel/font values: `padding: 8px 12px`, `gap: 8px`, `padding: 6px 14px`, `border-radius: 4px`, `font-size: 13px`, `font-weight: 500`, `padding: 16px`, `height: calc(100% - 50px)`, `margin-bottom: 24px`/`padding-bottom: 16px`/`border: 2px`, `font-size: 1.6em/1.3em/1.1em`, `margin: 8px 0`/`line-height: 1.6`, `padding-left: 24px`, `font-size: 0.9em`, `margin: 16px 0` (all in `styles.css`, none reference a spacing/type scale).
-  - `src/settings.ts:432` sets `text.inputEl.style.width = '100px'` directly in TypeScript rather than via CSS — the one inline-style-in-JS instance in the codebase.
-- No design tokens defined on `:root` — no spacing, type, or radius scale exists; every value above is a literal.
-- Icons: `setIcon` (Lucide, via the Obsidian API) is used sparingly — the KB Preview header toggle button (`file-text` icon, `src/main.ts:249`) and the two file-menu items (`file-output`, `file-input`, `src/main.ts:97,111`). The DOCX-view toolbar buttons and the settings tab use text labels only, no icons.
-- No Style Settings (`/* @settings */`) integration anywhere in `styles.css` or `src/`.
+**DOCX file view** ([NEVER-RUN]). `src/views/docx-view.ts`, `DocxView extends FileView`, registered for the `docx` extension via `registerExtensions(['docx'], DOCX_VIEW_TYPE)` in `src/main.ts`, so it opens on clicking a `.docx` in the vault. There is no command or ribbon entry for it. Layout: a flex column whose top toolbar (`kbc-docx-toolbar`) holds two native buttons, "Convert to Markdown" (`mod-cta`) and "Open in External App", above a scrolling container hosting the third-party docx-preview library's rendered output. Render failures produce a persistent inline error box rather than a toast.
 
-## Feedback & confirmation idioms
-- Success/errors are reported exclusively via bare `new Notice(...)` calls throughout `src/main.ts` (e.g. `Exporting ${file.name} to DOCX...`, `Export cancelled`, `Exported to ${outputPath}`, `Import failed: ${error.message}`, `KB Notes processed: ...`) — there is no themed notice wrapper and no persistent inline status/error box anywhere in the UI. One `Notice` call uses an explicit longer duration (`8000`ms) for a malformed-frontmatter warning (`src/main.ts:571`); all others use the Obsidian default duration.
-- The DOCX preview view degrades render failures to an inline `<div class="docx-preview-error">` (`src/views/docx-view.ts:73-76`) rather than a `Notice` — the only surface that mixes the two idioms.
-- Destructive-action confirmation is the single `ConfirmModal` class in `src/main.ts:1188-1225`, reused by both the export path (overwriting an existing `.docx`) and the import path (overwriting an existing `.md`) via the shared `confirmOverwrite()` helper (`src/main.ts:703-715`). It is a plain message + Cancel/`mod-warning` Overwrite button pair — no typed-name confirmation, no double-click pattern. "Delete source after conversion" (deleting the original `.docx` post-import) has no confirmation at all — it fires silently when the setting is enabled (`src/main.ts:877-880`).
-- No progress bar or percentage indicator for long operations (DOCX generation, DOCX-to-Markdown conversion, image extraction) — the only progress signal is the initial "Exporting…"/"Importing…"/"Converting…" `Notice`, with a final completion `Notice`; there is no incremental feedback in between even though `saveConversionResult` can loop over many images (`src/main.ts:965-1059`).
+**KB Preview reading-mode overlay** ([NEVER-RUN]). Logic in `src/main.ts` (`addKBPreviewToggle`, `applyKBPreviewState`, `injectKBPreviewDirectly`, `performInjection`, `hidePreamble`, `setupScrollPersistence`), markup from `src/generators/html-section-generator.ts`. Injects two divs into the note's rendered reading view, before and after the body, built from the `kb_export` frontmatter: an H1 title, section headings, paragraphs, labeled groups, bullet lists, and a revision-history table. The note's own H1 and any preamble between it and the first heading are hidden rather than removed. Sections already present in the body as H2 headings are skipped so nothing is duplicated.
 
-## Shared-code relationships
-None. There is no dependency on `obsidian-core-utilities` anywhere in `package.json` or `src/` — `grep` for `core-utilities` across the repo returns no matches. All dependencies are third-party npm packages (`docx`, `docx-preview`, `mammoth`, `turndown`, `remark-*`, `unified`, `yaml`) unrelated to the shared-utilities plugin.
+**View header action button** ([NEVER-RUN]). Created with `view.addAction('file-text', 'Toggle KB Preview', ...)` and tagged `kbc-preview-toggle`. Appears only on notes whose frontmatter contains `kb_export`. State is carried by three channels at once: icon (`file-text` when off, `file-check` when on), `aria-pressed`, and accent color.
 
-Nothing in this plugin appears copy-pasted from another plugin in the ecosystem, and nothing here looks like a strong candidate for extraction into `obsidian-core-utilities` beyond generic patterns (Notice-based feedback, a Modal-based confirm dialog) that are likely duplicated ad hoc across every plugin in the family.
+**Modals** ([TYPECHECKED], instantiated headlessly). `src/modals.ts`. `ConfirmModal` (title, one-sentence body, Cancel plus a CTA that is `setWarning()` red in danger mode, and an `onCancel` callback that fires on any dismissal that is not confirmation) and `TypedConfirmModal` (adds a required-text field that keeps the red CTA disabled until the exact string is typed). Both add `kbc-root` to their own `containerEl` because modals render outside the panel subtree and would otherwise receive no tokens.
 
-## Known warts
-- `kb-converter-settings` CSS class (`styles.css:4-6`) is dead: no element in `src/settings.ts` ever applies it, so the `h3 { margin-top: 1.5em }` rule inside it never fires — settings-tab `h3`/`h4` spacing is whatever Obsidian's defaults happen to produce.
-- Settings-tab sectioning is inconsistent: some groups get an `h3`, some get an `h4` (Source Document Callout, Template Auto-Apply) despite being conceptually nested under "Import Settings," and three toggles (frontmatter render/strip-header/TOC) sit under no heading at all, directly below the Output section.
-- Fixed brand color `#4F81BD` for KB Preview headings does not adapt to the active theme's accent color or light/dark mode, unlike everything else in the plugin that correctly uses CSS variables — an explicit inconsistency in an otherwise theme-respecting stylesheet.
-- Revision-history table styling hardcodes `#404040`/`#000`/`#ccc` with only a partial dark-mode override (`.theme-dark .kb-preview-table th/td`, `styles.css:206-212`) that doesn't touch every hardcoded value (e.g. header text stays literal `white`, not a variable).
-- `text.inputEl.style.width = '100px'` (`src/settings.ts:432`) is the one place layout is done via inline JS style rather than CSS, and it's inconsistent with every other text field in the tab which is unstyled/full-width.
-- No focus-state CSS anywhere in `styles.css` — the toolbar buttons, toggle button, and settings controls rely entirely on Obsidian's default focus rendering, with no plugin-authored `:focus-visible` treatment, so keyboard-accessibility depends wholly on upstream defaults.
-- Progress reporting for potentially slow operations (large DOCX export/import with many images) is limited to a single start/end `Notice` pair — no indication of partial progress, which could read as a hang on large documents.
-- "Delete source after conversion" performs a destructive vault delete with zero confirmation, inconsistent with the file-overwrite path which is confirmation-gated via `ConfirmModal`.
-- The DOCX preview view's error path (`docx-preview-error` inline div) and every other error path in the plugin (`Notice`) are two different idioms for the same category of failure, with no shared component.
+**Notices and progress** ([TYPECHECKED], semantics asserted headlessly). `src/notify.ts`. Covered in section 5.
 
-## Constraints for the rulebook
-- This plugin does direct DOM manipulation of Obsidian's own reading-view internals (`.markdown-reading-view`, `.markdown-preview-sizer`, virtual-scroll `MutationObserver` re-injection in `src/main.ts:481-524`) to implement KB Preview — any shared UI contract must not assume plugins only touch their own leaves/views; this plugin patches into core rendering and is sensitive to Obsidian version changes in that DOM structure.
-- It embeds a third-party rendering library (`docx-preview`) whose output HTML/CSS the plugin does not fully control — the visual-language rules for "no hardcoded colors" can only be enforced on the plugin's own wrapper chrome (toolbar, container), not on the DOCX body itself, which is styled by CSS overrides fighting the library's own inline styles (`!important` overrides in `styles.css:60-66`).
-- `isDesktopOnly: true` in `manifest.json` — this plugin already assumes desktop-only APIs (`require('electron')` for "Open in External App", `src/views/docx-view.ts:92`); a shared contract can rely on desktop capabilities here without a mobile fallback.
-- The fixed `#4F81BD` "company blue" in KB Preview headings is a deliberate visual-identity choice (matching a specific DOCX export template's brand color, per `src/generators/company-styles.ts` naming) rather than an oversight in every case — a shared rulebook should decide whether brand-matching colors in preview UI are worth keeping distinct from theme-following UI chrome, rather than blanket-converting everything to CSS variables.
+**Inline error box** ([NEVER-RUN]). `div.kbc-inline-error` with a Lucide `alert-triangle` and a message, created by `DocxView.showInlineError`. Used for failures that must survive longer than a toast.
+
+**Context menu entries** ([NEVER-RUN]). Two `file-menu` registrations in `src/main.ts`: "Export to DOCX" (icon `file-output`) on `.md` files, "Convert to Markdown" (icon `file-input`) on `.docx` files. Native `Menu` API, no custom UI.
+
+**Commands** ([NEVER-RUN]). Five, all palette-only: `export-to-docx`, `import-docx` (opens an OS file picker through a hidden `<input type=file>`), `process-kb-notes`, `toggle-kb-preview`, `clear-log`.
+
+**Absent by design**: ribbon icon, status bar item, StatusBlock footer, internal tabs, dense tree list, pills or badges, empty states, forms beyond the settings tab. This plugin has no backend and no long-lived connection state, so rule 4's status-and-refresh line and rule 6's StatusBlock do not apply to it.
+
+## 2. CSS naming and prefix
+
+- **Prefix**: `kbc-`, single and universal, in `styles.css` and in every TypeScript call site. It replaced three inconsistent prefixes (`kb-preview-`, `docx-preview-`, `kb-converter-`) during the migration.
+- **Class count**: 28 distinct `kbc-` classes in `styles.css` ([TYPECHECKED], counted with `grep -oE '\.kbc-[a-z0-9-]+' styles.css | sort -u | wc -l`).
+- **State-class convention**: compound state classes are never styled bare. The only one in use is `is-active`, written as `.kbc-preview-toggle.is-active`, nested under the prefixed parent per rule 3.
+- **Obsidian utility classes reused as-is, never restyled globally**: `mod-cta` (the DOCX toolbar's primary button), `mod-warning` (applied through the `setWarning()` API rather than as a literal string, on every danger CTA), and `setting-item` (produced by the native `Setting` API). No global overrides of any of them exist.
+- **Third-party class handling**: docx-preview's own `.docx-wrapper` output is overridden only as a descendant of `.kbc-docx-container`, never as a bare global selector. Details and the reasoning in sections 8 and 10.
+
+## 3. Tokens
+
+**Where declared**: on the `.kbc-root` container class in `styles.css`, never on `:root`. Nothing this plugin ships defines a custom property at document scope.
+
+**Static tokens** (the full set, [TYPECHECKED]):
+
+```
+--kbc-space-1: 4px;
+--kbc-space-2: 8px;
+--kbc-space-3: 16px;
+--kbc-radius-s: var(--radius-s, 4px);
+--kbc-radius-m: var(--radius-m, 8px);
+--kbc-font-label: var(--font-smallest);
+--kbc-font-body: var(--font-ui-small);
+--kbc-font-h1: 1.6em;
+--kbc-font-h2: 1.3em;
+--kbc-font-h3: 1.1em;
+```
+
+The three `--kbc-font-h*` values are a plugin-local addition, not part of the shared scale. They exist because the kit's 2-step type scale covers UI chrome (label and body) and has no heading step, while the KB Preview overlay renders document content that needs one. They are relative units so they track the reading view rather than fighting it. This is filed as an open question in section 10 rather than treated as settled.
+
+**Dynamic tokens** (set from TypeScript at injection time, [TYPECHECKED]): `--kbc-brand-heading`, `--kbc-table-header-bg`, `--kbc-table-header-text`, `--kbc-table-border`. Published by `applyExportPalette` in `src/main.ts` onto each preview container. Mechanism and rationale in section 7; this is the single most transferable thing in the project.
+
+**Surfaces carrying the container class** (all four owned surfaces, [TYPECHECKED]): the settings tab container (`src/settings.ts`), the DOCX view content element (`src/views/docx-view.ts`, which also gets `kbc-docx-view`), both injected preview containers (`src/main.ts`, as `kbc-root kbc-preview-before` and `kbc-root kbc-preview-after`), and both modals (`src/modals.ts`, self-applied). The header toggle button deliberately does not carry it: it lives in core's view-actions area outside the plugin's subtree, and it consumes only raw Obsidian variables.
+
+**Obsidian native variables consumed** (the complete list, [TYPECHECKED]): `--background-modifier-border`, `--background-modifier-error`, `--background-primary`, `--background-secondary`, `--interactive-accent`, `--text-accent`, `--text-error`, `--text-muted`, `--shadow-s`, `--font-smallest`, `--font-ui-small`, `--radius-s`, `--radius-m`.
+
+**Color literals in `styles.css`: zero** ([TYPECHECKED], verified with `grep -cE '#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\('`, which returns 0). Every color is either a native Obsidian variable or one of the four dynamic properties above. Pixel values appear only in the token declarations themselves and in border widths.
+
+## 4. Icons
+
+- **Alphabet**: Lucide exclusively, the set Obsidian bundles. No inline SVG, no icon font, no custom icon system.
+- **How rendered**: `setIcon()` from the Obsidian API, plus the `setIcon(name)` method on `MenuItem` and the icon argument to `view.addAction()`.
+- **Every call site** ([TYPECHECKED]): `src/main.ts:109` `.setIcon('file-output')` (export menu item), `src/main.ts:123` `.setIcon('file-input')` (convert menu item), `src/main.ts:283` `setIcon(toggleBtn, isEnabled ? 'file-check' : 'file-text')` (header toggle, swapped on every state change), `src/views/docx-view.ts:85` `setIcon(icon, 'alert-triangle')` (inline error box). The toggle's initial icon is also supplied as the first argument to `view.addAction('file-text', ...)`.
+- **Fallback behavior**: none, and this is a real if small risk. `setIcon` with an unknown name silently renders nothing rather than throwing, so a Lucide rename upstream would produce an invisible button with a working click target and no error anywhere. The toggle would still be operable and still announce its state through `aria-pressed` and its label, so the failure would be visual only. Nothing in the code guards against it.
+- **Unicode glyphs**: none in any icon position. The only unicode in the UI is the `✓` and `✗` prefix inside toast text from `notify.ts`, which is text content rather than an icon, and which is itself the subject of an open rulebook conflict (section 10).
+
+## 5. Feedback
+
+**Toasts** ([TYPECHECKED], semantics asserted headlessly). `notify(message, kind)` in `src/notify.ts`, copied verbatim from the demo kit. Prefixes `✓ ` for success and `✗ ` for error, no prefix for info; errors last 8000ms, everything else 4000ms. All 15 formerly bare `new Notice()` call sites were migrated; `grep -rn "new Notice(" src/ | grep -v notify.ts` returns nothing.
+
+**Progress** ([TYPECHECKED], asserted headlessly). `notifyProgress(label)` returns `{update(done, total), finish(message), fail(message)}` backed by a single `Notice` with duration 0 that is mutated in place through `setMessage` and hidden on completion. Three operations use it: export to DOCX, import through the file picker, and conversion of a vault `.docx`. The progress object is threaded into `saveConversionResult`, whose image-writing loop calls `update(i + 1, total)` per file, so extracting eleven images reads as "Importing x: 3/11" instead of appearing to hang. Cancellation paths call `finish` with a neutral message rather than `fail`, since a declined overwrite is not an error.
+
+**Persistent errors** ([NEVER-RUN]). One case: a DOCX that fails to render in the file view. It produces `div.kbc-inline-error` (error-tinted border, `alert-triangle`, message) inside the preview container and stays until the file is reloaded. This is deliberate and is the correct side of rule 6's role split: a render failure is a standing condition, not an event, and a toast that vanishes after four seconds is exactly wrong for it. The previous version of this document listed the inline box as a wart for being inconsistent with the Notice paths; that judgment was backwards and the Notices were the thing out of line.
+
+**Status blocks**: None. No backend, no connection state, nothing long-lived to report.
+
+**Logging as feedback** ([TYPECHECKED]). `src/utils/logger.ts` writes to `kb-converter.log` inside the plugin's own folder, with the path derived from `manifest.dir`. Info, warning, and error always write; debug is gated behind the Advanced settings toggle and defaults to off. Writes are queued and serialized through `adapter.append`, and the file is trimmed on an amortized schedule rather than per call. The user relies on this log instead of copying from the developer console, so the gate deliberately does not suppress anything above debug level.
+
+## 6. Destructive confirmation
+
+Every destructive path is gated, and there is no preference to turn confirmation off, per rule 4.
+
+| Action | Tier | Why |
+| --- | --- | --- |
+| Overwrite an existing `.docx` on export | Standard `ConfirmModal`, danger CTA | Single known file, named in the body text, and the user chose the target. [TYPECHECKED] |
+| Overwrite an existing `.md` on import | Standard `ConfirmModal`, danger CTA | Same shape. Confirmed up front, before any images are written, so a declined import leaves nothing behind. [TYPECHECKED] |
+| Delete the source `.docx` after conversion | Standard `ConfirmModal`, danger CTA | Irreversible vault deletion, so it cannot stay silent. Deliberately confirmed per deletion rather than once at the setting, because the setting is sticky and the deletion is not. [TYPECHECKED] |
+| Clear the log file | Standard `ConfirmModal`, danger CTA | Diagnostic history the user actively depends on, and losing it mid-investigation is expensive. Cheap to confirm. [TYPECHECKED] |
+| Reset all settings to defaults | Standard `ConfirmModal`, danger CTA, inside the danger zone | Wipes every preference at once, but it is recoverable by re-entering them and touches no vault content, so it does not warrant the typed-name tier. [TYPECHECKED] |
+
+**Typed-name tier (`TypedConfirmModal`)**: present in `src/modals.ts` but unused. The plugin has no catastrophic bulk operation (no purge, no delete-all, no multi-file batch). It is kept rather than deleted so the kit copy is not forked, which is a tradeoff noted in section 9.
+
+## 7. Reusable patterns
+
+### 7.1 The dynamic palette bridge
+
+**The problem it solves.** Some plugins render a preview of output that is styled by constants living in TypeScript rather than by the theme. Here, the KB Preview overlay exists to show what the exported Word document will look like, and that document's brand colors come from `COMPANY_STYLES` in `src/generators/company-styles.ts` plus the user's `tableStyle` setting. The obvious implementation duplicates those hex values into `styles.css`, which is what this plugin did for months: three copies of the brand blue for the heading levels, four more for the revision-history table, and a hand-written `.theme-dark` block patching two of them because the hardcoded table header looked wrong on a dark background. Nine color literals in total, guaranteed to drift from the export the moment either source changed, and in direct violation of rule 1.
+
+**The mechanism.** Do not put the color in the stylesheet at all. Publish it from TypeScript as a container-scoped custom property at the moment the container is created, and let the stylesheet reference only the property name.
+
+In `src/main.ts`, `performInjection` creates each preview container with `kbc-root` plus its positional class, then calls:
+
+```ts
+private applyExportPalette(container: HTMLElement): void {
+    const table = this.settings.tableStyle;
+    container.style.setProperty('--kbc-brand-heading', `#${COMPANY_STYLES.headingColor}`);
+    container.style.setProperty('--kbc-table-header-bg', `#${table.headerBackground}`);
+    container.style.setProperty('--kbc-table-header-text', `#${table.headerTextColor}`);
+    container.style.setProperty('--kbc-table-border', `#${table.borderColor}`);
+}
+```
+
+and `styles.css` then contains only:
+
+```css
+.kbc-preview-h1 { color: var(--kbc-brand-heading); }
+.kbc-preview-table th { background: var(--kbc-table-header-bg); color: var(--kbc-table-header-text); border: 1px solid var(--kbc-table-border); }
+```
+
+**Why this is legitimate rather than a loophole.** Rule 1 bans hardcoded colors in stylesheets and permits inline styles only when the value is genuinely dynamic, giving the example of rendering a swatch for a variable name held in a JS string. These values are exactly that case: they originate in TypeScript, one of them is user-editable through settings, and neither is knowable at stylesheet-authoring time. The inline write is four `setProperty` calls on a container, not per-element styling, and every actual rule lives in the stylesheet.
+
+**What it bought.** Nine color literals deleted. The entire `.theme-dark` override block deleted, because the table now renders the colors the DOCX will actually contain in both light and dark, which is what a preview is for. Drift between preview and export became structurally impossible: there is one source per value. The count of color literals in `styles.css` went to zero, which no amount of careful editing had achieved before.
+
+**Why it may generalize.** The rulebook currently handles brand identity through a documented exception (section 12 tells this plugin to keep the DOCX brand color out of scope while single-sourcing the preview). This pattern removes the need for the exception: a brand constant can live in code, be published to a container, and be consumed by a compliant stylesheet, with no literal anywhere in CSS and no exemption required. Any plugin previewing styled output, or deriving color from user configuration, can use it unchanged. Offering it to the kit as the general answer to "my colors come from code" is the strongest recommendation in this document. Whether it should replace the exception is the user's call, so it is also filed in section 10.
+
+### 7.2 Settings sections that survive a re-render
+
+`src/settings.ts`. Native `<details>` sectioning plus dependent controls is a trap: any control that calls `this.display()` to show or hide a dependent field rebuilds the whole tab, and every section slams shut. The fix is six lines: keep a `Set<string>` of open section titles on the tab instance, seed it with the sections that should start open, re-apply it when building each `<details>`, and update it from the element's `toggle` event. Offered to the kit as part of whatever section component it grows, because every plugin adopting collapsible settings will hit this and the symptom (the page collapsing when you flip an unrelated toggle) reads as an Obsidian bug rather than your own.
+
+### 7.3 Self-disconnecting MutationObserver for injected content
+
+`setupScrollPersistence` in `src/main.ts`. Any plugin injecting content into Obsidian's virtualized reading view needs to re-inject when the virtual scroller strips it. The naive observer self-destructs; the guarded version is in section 8.2. Worth lifting as a kit utility if more than one plugin ends up doing reading-view injection, which depends on the ruling in section 10.
+
+### 7.4 Progress threading through a long loop
+
+`notifyProgress` is the kit's, but the plumbing is worth copying: create the progress object in the command handler, pass it as an optional parameter into the worker that does the loop (`saveConversionResult(result, basename, outputFolder, progress?)`), and have the worker call `update(i + 1, total)`. Optional so the worker is still callable without one. This is the difference between a progress API existing and a progress API being used where it matters.
+
+### 7.5 Headless UI harness
+
+Not a component, a testing technique, and the reason several claims in this document are `[TYPECHECKED]` rather than pure `[NEVER-RUN]`. Obsidian plugin UI is normally untestable outside the app, so a roughly 130-line stub module providing `App`, `Plugin`, `Modal`, `Setting`, `PluginSettingTab`, `Notice`, `setIcon`, and a tiny fake element class (`createEl`, `createDiv`, `addClass`, `setAttr`, `empty`, plus `walk`/`find`/`all` helpers for assertions) is enough to execute a 582-line settings tab end to end, count its sections, assert the standard block is present, and prove `display()` is idempotent across re-renders. Bundled with `esbuild --alias:obsidian=<stub>` and run under Node. It cannot tell you anything about layout, CSS, or real event flow, and must never be reported as live verification, but it catches the class of error where a settings rewrite throws on the third conditional branch. The stub currently lives in a scratch directory, not in the repo; promoting it into a shared kit as a test fixture is a suggestion, not a claim that it exists as shared code.
+
+## 8. Failure knowledge
+
+The silent ones first, since those are the ones that cost real time.
+
+### 8.1 The log file that was never written
+
+**Looked like from outside**: nothing at all. The plugin worked, the console showed its messages, and the log file simply stayed empty or absent. The user's whole reason for having a file logger is to avoid copying from the developer console, so the feature being silently dead defeated its purpose without ever announcing itself.
+
+**Cause**: `Logger` hardcoded its path to `.obsidian/plugins/kb-converter/kb-converter.log`. In Vault-Test the plugin is symlinked under the directory name `obsidian-kb-converter`, so the path did not exist and every write failed into a caught-and-consoled error. The same hardcoding is why a stray `kb-converter.log` had accumulated in the repo root and ended up committed to git.
+
+**Fix**: derive the path from `manifest.dir`, the folder Obsidian actually loaded the plugin from, and pass it into the constructor (commit b7e1a39). The log file was also untracked and gitignored.
+
+**Lesson worth generalizing**: any plugin writing beside itself must use `manifest.dir` rather than an assumed folder name, because the folder name is the symlink's name and need not match the manifest id.
+
+### 8.2 The MutationObserver that would re-inject forever
+
+**Looked like from outside**: it never shipped, because it was found by reading during the audit rather than by experiencing it. Had it shipped, the symptom would have been the reading view becoming progressively less responsive while scrolling a previewed note, with no error, and with the plugin's own disk writes amplifying it.
+
+**Cause**: the scroll-persistence observer re-injected whenever either container was missing, expressed as `if (!hasBefore || !hasAfter)`. When a document produces no after-body content (every after section skipped or absent), `performInjection` never creates `.kbc-preview-after`, so the condition is permanently true. Each mutation triggered a re-injection, which mutated the DOM, which re-fired the observer.
+
+**Fix**: two changes, both necessary. Only treat a container as missing if it *should* exist (`const missingAfter = !!after && !previewSizer.querySelector('.kbc-preview-after')`), and disconnect the observer around the plugin's own DOM writes, re-observing afterwards. Either alone leaves a loop or a race.
+
+**Chained failure**: this bug was made materially worse by a different component. The original logger rewrote the entire log file on every single call, and the observer's re-injection path is heavily instrumented with debug logging, so an observer loop became an unbounded sequence of full-file disk rewrites. Two independently reasonable-looking pieces of code multiplied into something much worse than either. Both were fixed in the same pass (commit f9e19c4), and debug logging is now gated off by default, which also defuses the amplifier.
+
+### 8.3 The `<details>` sections that collapsed on every toggle
+
+**Looked like from outside**: flipping any setting with a dependent field (image handling, output directory, insert-source-callout, auto-apply-template) snaps every section on the page shut, scrolling the user back to the top. It reads as an Obsidian quirk, not as plugin behavior, which is what makes it insidious: you file it as "settings are janky" and never chase it.
+
+**Cause**: dependent controls call `this.display()`, which empties `containerEl` and rebuilds. `<details>` open state is DOM state, so rebuilding discards it.
+
+**Fix**: a `Set<string>` of open section titles held on the tab instance, seeded with the default-open section, re-applied when constructing each `<details>`, and kept current from the element's `toggle` event. The headless harness asserts that a second `display()` produces the same section count rather than duplicating or throwing.
+
+### 8.4 The regex hoist that crashed the plugin at load
+
+**This is the case where a fix caused the next failure**, and it is the reason the smoke harness exists.
+
+**Cause**: a performance fix. `formatInlineCliCommands` was rebuilding a large alternation regex from the CLI command list on every single line of an imported document, so the regex was hoisted to a `static readonly` class field. The command list contains `g++` and `clang++`. Unescaped, `+` is a regex quantifier, and `(g++|clang++)` is not a valid pattern. Because the field is a static class initializer, the throw happened at module evaluation time.
+
+**Looked like from outside**: this would have been a loud failure in the worst possible place. Not a broken import, but the entire plugin failing to load, with a `SyntaxError: Invalid regular expression: Nothing to repeat` and no obvious connection to the import feature it came from.
+
+**Caught by**: the Node smoke harness, on the first run after the change, before the code was ever committed. The harness had been written minutes earlier for unrelated reasons.
+
+**Fix**: escape every command name when building the alternation (`cmd.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')`).
+
+**Lesson**: hoisting work into a static initializer moves its failure mode from "this operation breaks" to "this module cannot be imported". That trade is usually still correct, but it deserves a test.
+
+### 8.5 The third-party renderer override fight
+
+**Looked like from outside**: a rendered DOCX sitting on pale page-colored panels that ignore the Obsidian theme, with the plugin's own CSS appearing to have no effect.
+
+**Cause**: docx-preview emits its own DOM (`.docx-wrapper` and descendants) and applies inline styles to it, and inline styles beat any external stylesheet rule regardless of specificity.
+
+**What the code does**: `!important` on the background properties, which is the only lever that outranks an inline style without resorting to JavaScript. The important part of the lesson is not the `!important`, it is the scoping: the overrides are written as `.kbc-docx-container .docx-wrapper`, never as a bare `.docx-wrapper`. A bare global selector here would reach into any other plugin or theme component that ever renders docx-preview output, which is a cross-plugin collision waiting to happen, and it would be invisible to whoever wrote the other component.
+
+**What it taught**: when an embedded library's DOM must be restyled, the rule that matters is that every override is a descendant of a container the plugin owns. The `!important` is a local necessity; the scoping is a shared-contract obligation. The rulebook currently says nothing about this category (section 10).
+
+### 8.6 The three quiet data losses in the export pipeline
+
+Grouped because they share a shape: the export silently produced a document missing something the note contained, with no error, no log line, and no visual cue. A user proofreading their own familiar document is unlikely to notice an absence.
+
+- **Obsidian image embeds**: `![[screenshot.png]]` produced nothing. The transclusion resolver deliberately skips image embeds, and the wiki-link plugin then stripped the `[[...]]` portion, leaving a stray `!` and no image node. Only standard `![](url)` images ever reached the generator. Fixed by converting image embeds to standard markdown images before parsing, preserving the optional `|width` through the alt text.
+- **Strikethrough**: GFM `delete` nodes hit the inline handler's default case, which only emits nodes carrying a `value`. A `delete` node has children instead, so its text vanished entirely.
+- **Callout contents**: the callout AST node kept only `paragraph` children, so any list, code block, or nested quote inside a callout was dropped from the DOCX.
+
+All three fixed in commit f9e19c4, along with links losing their URLs (exported as plain text with no hyperlink) and ordered lists silently renumbering from 1 regardless of their declared start.
+
+### 8.7 The command that did nothing
+
+**Looked like from outside**: running "Toggle KB Preview mode" from the command palette appeared to work (the header button changed state) but no overlay ever appeared. Toggling with the button worked fine, so the feature looked intermittently broken rather than consistently.
+
+**Cause**: injection lived inside the button's click handler. The command only flipped the state map and called `rerender`.
+
+**Fix**: extract `applyKBPreviewState` and call it from both paths.
+
+### 8.8 The setting that only applied half the time
+
+**Looked like from outside**: importing a DOCX through the file picker always extracted images to files, ignoring "Image handling" entirely, while right-clicking a `.docx` in the vault honored it. Same feature, same setting, two behaviors depending on entry point.
+
+**Cause**: `importDocx` called `converter.convert(buffer, basename)` and omitted the third argument, which defaults to `'extract'`. The vault path passed it.
+
+**Lesson**: a default parameter value turns "forgot to pass the setting" into "silently used a different setting" rather than a type error.
+
+### 8.9 Shared `data.json` across vaults
+
+Not a bug, a property that behaves like one. The repo is symlinked into both Vault-Ahead and Vault-Test, so the two vaults share a single `data.json`. Changing a setting in one changes it in the other, and a settings reset in one wipes the other's. Documented in the README so it is not rediscovered as a mystery.
+
+## 9. Known inconsistencies
+
+- **The shared kit is copied, not imported.** `src/notify.ts` and `src/modals.ts` are verbatim copies from obsidian-ui-kit-demo. Any fix to the kit has to be re-applied here by hand, and there is no mechanism that would tell anyone the copies had diverged. This is the single largest structural inconsistency, and its resolution is blocked on an unanswered question (section 10).
+- **`TypedConfirmModal` ships unused.** Dead weight kept so the kit copy is not forked. Defensible while the copies are verbatim, indefensible once the kit is a real dependency.
+- **Two near-duplicate renderers remain.** `src/generators/frontmatter-sections.ts` (DOCX) and `src/generators/html-section-generator.ts` (preview HTML) still walk the same `FlexibleField` shapes in parallel. The migration shared their type guards, field registry, and style constants, which removed the worst of the drift risk, but a schema addition still means editing two walkers. Deliberately deferred, since the unification is better done as the first step of the planned new-layouts work than as a styling change.
+- **Plugin-local heading scale.** `--kbc-font-h1/h2/h3` duplicate a concept the shared scale should probably own. See section 10.
+- **DOCX styling has no UI.** `calloutStyles` (six callout types, three fields each), `codeBlockStyle`, and `tableStyle` all live in `KBConverterSettings` and drive export appearance, and all are editable only by hand-editing `data.json`. The settings tab states this rather than hiding it, but stating it is not solving it.
+- **CONSUMER, not source, for two components that do not exist anywhere yet.** Recording these as demand signals:
+  - **A mapping editor.** This plugin's frontmatter-to-document-section mapping is entirely config-driven with no user-facing UI: `KB_FIELD_REGISTRY` (canonical key, display label, heading-match prefixes) and `DOCUMENT_FIELD_CONFIGS` (section order per document type) in `src/types/document-schemas.ts`. Users can neither see nor change which frontmatter fields map to which sections, in which order, per document type, without editing TypeScript. If a shared kit grows a mapping or field-ordering editor, this plugin is an immediate consumer. It has nothing to offer as a source.
+  - **A color-swatch and style-row component.** The DOCX styling settings above are exactly the shape such a component would serve: a repeating row of (label, color swatch, numeric field). The decision to leave them data.json-only was made because building that UI by hand was out of scope, not because the settings should stay hidden. Again a consumer, not a source.
+- **[[rulebook-migration]] still reads as an open violation list.** It carries a status note saying the items are implemented, but the body is written in the present tense of the audit. It is a historical record now and should be read as one.
+
+## 10. Open questions requiring a ruling
+
+None of these are resolved locally. Where the code already does something, that is recorded as a local stopgap that may need unwinding, not as an answer.
+
+**10.1 Is injection into core reading-view DOM allowed, exempted, or banned? (This plugin's unruled case.)**
+
+KB Preview injects two containers into `.markdown-preview-sizer`, adds a hidden class to the note's own H1 and its following preamble nodes, and runs a per-file `MutationObserver` to re-inject when the virtual scroller strips the containers. Rule 3 bans injecting plugin DOM into core-owned elements, and grants workspace-navigator a named exemption for its tab indicator. This plugin's case has never been ruled on, although its previous inventory explicitly asked for a ruling.
+
+Why it is by design rather than an accident: the feature's entire purpose is to make a note render as the document it will be exported as, which means the frontmatter-derived sections have to appear inline with the note's own body content, in the reading view, in document order. A side panel would not be the same feature. There is no Obsidian API for contributing blocks into a note's rendered output at chosen positions; the sanctioned mechanism, a markdown post-processor, receives blocks as they render and is well suited to hiding or decorating existing content but fights the pipeline when inserting new top-level content, which is why an earlier post-processor implementation was abandoned (the comment recording that is still in `src/main.ts`). The current approach is also the most Obsidian-version-fragile code in the plugin: it depends on the class names `.markdown-reading-view` and `.markdown-preview-sizer` and on the virtual scroller's behavior.
+
+Options: (a) grant a named exemption as workspace-navigator has, with the fragility accepted and documented; (b) ban it and require a redesign onto a markdown post-processor, which is a feature redesign rather than a styling migration and would change what the feature can do; (c) define a narrow sanctioned pattern for reading-view augmentation that several plugins could share, if others need it too. Recommendation: (a) now, with (c) as the better long-term answer if any second plugin turns out to need reading-view injection. Left open.
+
+**10.2 Does a plugin inherit the theme's ground or paint its own?**
+
+This plugin inherits: it consumes 13 native Obsidian variables and defines no ground of its own. Noted as context for the cross-plugin decision, not as a vote. Left open.
+
+**10.3 The notify glyph conflict (rule 6 versus rule 8).**
+
+Rule 6 requires a glyph prefix distinguishing success from error on notices. Rule 8 bans unicode glyph icons. `Notice` takes a string, so it cannot host a Lucide icon without constructing a `DocumentFragment`. The kit's `notify.ts` resolves this by emitting `✓ ` and `✗ `, which means every plugin that copied it verbatim, this one included, now carries a rule 8 violation that arrived through the sanctioned kit. Options: (a) declare notice glyphs an explicit exception to rule 8, since they are text content rather than icons; (b) rewrite the kit's `notify` to build a `DocumentFragment` with a real Lucide icon and pass that to `Notice`, which the API supports; (c) drop the glyphs and distinguish by duration and wording alone. Recommendation: (b) if the kit is going to be a real dependency, since it removes the conflict rather than carving around it, with (a) as the cheap interim. Left open, and explicitly not patched here, because the whole point of the kit copy is that it matches the kit.
+
+**10.4 Where does the shared kit actually live?**
+
+Recording the pointer as dead rather than choosing a successor. The rulebook (rule 11 and this plugin's README) names `obsidian-core-utilities` as the destination for `notify.ts` and `modals.ts`. That project was deprecated on 2026-08-17, nothing imports it, and the ecosystem guidance file for this tree says it is not to be revived. So the stated destination does not exist, and the copies here have no path to becoming imports until a new home is named. This plugin has no stake in which home is chosen and will follow whatever the ruling is. Left open.
+
+**10.5 Three categories the rulebook is silent on.**
+
+- **Embedded third-party renderers.** This plugin is the worked example (docx-preview). Proposed rule, offered as input rather than adopted: overrides of a third-party library's classes are permitted only as descendants of a plugin-prefixed container, never as bare global selectors, with `!important` allowed where the library uses inline styles. The code already follows that shape, but that is a local implementation choice, not a ruling.
+- **Content typography as distinct from UI chrome.** The kit's 2-step type scale covers label and body. This plugin renders document content in the preview overlay and needs headings, which is why `--kbc-font-h1/h2/h3` exist locally. Options: add a content scale to the kit, declare content typography out of scope and let plugins define their own, or require use of Obsidian's `--h1-size` family (which sits outside rule 1's listed variable families and would need that list amended). Left open.
+- **Repeating structured config editors.** See the color-swatch and mapping-editor demand in section 9.
+
+**10.6 Two gaps in rule 1's allowed-variable list, currently worked around locally.**
+
+Rule 1 enumerates the permitted native variable families as `--background-*`, `--text-*`, `--interactive-*`, `--color-*`, `--font-*`, `--size-*`, `--radius-*`. Two things this plugin legitimately needs fall outside it. Links: the natural variable is `--link-color`, which is not in any listed family, so the code uses `--text-accent` instead. Shadows: the paper-page shadow on rendered DOCX pages was an `rgba()` literal, banned by rule 1, and there is no `--shadow-*` family listed, so the code uses Obsidian's `--shadow-s`, which is standard but unlisted. Both are local stopgaps pending a ruling on whether the list should name these families or name the substitutes. Left open.
+
+**10.7 Does the dynamic palette bridge replace the rulebook's brand-constant exception?**
+
+Section 12 of the rulebook tells this plugin to keep the DOCX brand identity out of scope while single-sourcing the preview color. The pattern in section 7.1 arguably makes that exception unnecessary in general: a brand constant can live in code and reach a compliant stylesheet without any literal in CSS. Whether to generalize it, and whether to retire the exception, is a cross-plugin decision. Left open.
+
+**10.8 Bookkeeping bug in the rulebook.**
+
+Section 12 says "the five hardcoded `#4F81BD` occurrences". There were three in `styles.css`; the other two are in `company-styles.ts`, which the same sentence declares out of scope. The count double-counts. Minor, but it is the kind of thing that makes a migration note look wrong to whoever checks it.
+
+## 11. Verification status and method
+
+**Nothing in this branch has been rendered in Obsidian.** The session that wrote commit 87f65ea had no way to drive the application. Every claim above is therefore `[TYPECHECKED]` or `[NEVER-RUN]`, and the distinction between them is exactly this:
+
+| Method | What it proves | Labeled |
+| --- | --- | --- |
+| `npm run build` (gated on `tsc --noEmit` with `noUnusedLocals`/`noUnusedParameters`) exits 0 | Every file compiles, no unused symbols, no type errors | Baseline for all `[TYPECHECKED]` claims |
+| Node smoke harness with a hand-written Obsidian stub | The code path executes and produces the asserted structure, headlessly | `[TYPECHECKED]` |
+| Grep sweeps over `styles.css` and `src/` | Textual facts: class counts, absence of color literals, absence of bare `Notice`, absence of legacy prefixes, absence of static inline styles | `[TYPECHECKED]` |
+| Nothing | Rendering, layout, CSS cascade, real event flow, Obsidian API behavior | `[NEVER-RUN]` |
+
+What the harness actually exercised, in the run of 2026-08-09: the markdown-to-DOCX pipeline (produces a valid zip with expected byte length), KB section extraction (body sections win over frontmatter), preview HTML generation (uses `kbc-` classes, emits no legacy `kb-preview-` class, renders the conditional Reviewed By column), `notify` glyphs and durations (4000ms versus 8000ms), `notifyProgress` (persistent duration 0, in-place update, success glyph on finish), `ConfirmModal` (carries `kbc-root`, renders a button row, reports cancellation on dismissal), and the settings tab (6 `<details>` sections, 20 named settings, presence of the debug toggle, reset action, and danger zone, and an idempotent second `display()`).
+
+What the harness cannot tell you, and what therefore remains unverified: whether any of it looks right, whether the token values produce sensible spacing, whether the focus ring is visible under the active theme, whether the DOCX view still fills its pane after the layout change from `height: calc(100% - 50px)` to a flex column, whether the header toggle appears in the right place and swaps its icon, whether the preview overlay injects at the correct positions, and whether the observer behaves under real virtualized scrolling. The last three are the highest-risk items.
+
+**Historical context, not verification**: the pre-migration build of this plugin was in genuine use by the user, who has described its export, transclusion, callout, and reading-mode behavior from experience. That establishes the features worked at some point before commit d917e73. It says nothing about the current code, whose CSS classes, settings structure, feedback paths, and view layout all changed.
+
+**Next verification step** (also recorded in the session handoff): open a note carrying `kb_export` frontmatter in Vault-Ahead, click the header toggle, and confirm the overlay injects, the icon swaps, and scrolling does not thrash; then open a `.docx` and confirm the view fills the pane.
+
+## 12. Provenance
+
+The compliance work happened in the `obsidian-kb-converter` working session on host bellerophon, across 2026-08-09 (audit and migration) and 2026-08-13 (display-name prefix), on branch `fix/rulebook-compliance`, which is not merged. Relevant commits in order: c16758f (audit and plan, see [[rulebook-migration]]), d917e73 (all ten migration items), 87f65ea (display-name prefix for grouped plugin sort). The preceding code-quality work that produced most of section 8 is in f9e19c4 and b7e1a39 on branch `fix/code-evaluation-fixes`, same session.
+
+This document was rewritten on 2026-09-19 at the request of the Obsidian Plug-in Synchronizer session, which is compiling the seven per-plugin inventories into one cross-plugin document, and follows the fixed section order it supplied. The previous version (2026-08-09, from commit b5561ee) described the pre-migration code and was replaced rather than edited. No code, CSS, structure, or naming was changed in the course of writing it.
