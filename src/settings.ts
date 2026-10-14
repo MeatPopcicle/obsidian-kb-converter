@@ -570,7 +570,7 @@ export class KBConverterSettingTab extends PluginSettingTab {
 							ctaText: 'Reset',
 							danger: true,
 							onConfirm: async () => {
-								this.plugin.settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+								this.plugin.settings = structuredClone(DEFAULT_SETTINGS);
 								await this.plugin.saveSettings();
 								this.display();
 								notify('Settings reset to defaults', 'success');

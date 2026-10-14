@@ -710,7 +710,11 @@ export default class KBConverterPlugin extends Plugin {
 	}
 
 	async loadSettings() {
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+		// structuredClone is load-bearing: Object.assign copies one level only, so
+		// sharing DEFAULT_SETTINGS would hand out its nested objects by reference and
+		// every settings edit would mutate the exported constant, which also made
+		// reset-to-defaults restore the mutated values. Do not simplify this away.
+		this.settings = Object.assign(structuredClone(DEFAULT_SETTINGS), await this.loadData());
 	}
 
 	/**
