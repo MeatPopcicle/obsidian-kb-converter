@@ -468,9 +468,15 @@ export default class KBConverterPlugin extends Plugin {
 		(h1 as HTMLElement).classList.add('kbc-preview-hidden');
 		this.logger.debug('[KB Preview] Hidden H1', { file: filePath, text: h1.textContent?.substring(0, 50) });
 
-		// Walk siblings after the H1's container, hiding until we hit an element with a heading
-		// The H1 might be directly in previewSizer or inside a .markdown-preview-section
-		let current: Element | null = h1.closest('.markdown-preview-section') || h1;
+		// Walk siblings after the H1's block wrapper, hiding until we hit an element with a heading.
+		// Start from the H1's own ancestor that is a direct child of the sizer (Obsidian wraps each
+		// block in an .el-* div). Do NOT use closest('.markdown-preview-section'): the sizer itself
+		// carries that class, so closest returns the sizer, whose nextElementSibling is nothing, and
+		// the whole walk silently does nothing. Verified live 2026-10-15; see docs/ui-inventory.md 8.11.
+		let current: Element | null = h1;
+		while (current.parentElement && current.parentElement !== previewSizer) {
+			current = current.parentElement;
+		}
 		current = current.nextElementSibling;
 
 		while (current) {

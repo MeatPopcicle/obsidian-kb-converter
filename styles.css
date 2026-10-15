@@ -146,18 +146,26 @@
 }
 
 /* Third-party docx-preview output. Overrides stay scoped under the plugin's
-   own container so they cannot leak into anything else that uses the library. */
-.kbc-docx-container .docx-wrapper,
-.kbc-docx-container .docx-wrapper > *:not(article):not(section) {
+   own container so they cannot leak into anything else that uses the library.
+   The wrapper class follows the renderAsync className option ('kbc-docx-body'),
+   so docx-preview emits .kbc-docx-body-wrapper and never .docx-wrapper; the
+   older .docx-wrapper selectors matched nothing and left the library's gray
+   slab showing. Verified live 2026-10-15; see docs/ui-inventory.md 8.13. */
+.kbc-docx-container .kbc-docx-body-wrapper,
+.kbc-docx-container .kbc-docx-body-wrapper > *:not(article):not(section) {
     padding: 0 !important;
     background: var(--background-primary) !important;
     background-color: var(--background-primary) !important;
 }
 
-.kbc-docx-container .docx-wrapper article,
-.kbc-docx-container .docx-wrapper section {
+.kbc-docx-container .kbc-docx-body-wrapper article,
+.kbc-docx-container .kbc-docx-body-wrapper section {
     user-select: text;
-    box-shadow: var(--shadow-s);
+    /* !important for the same reason as the background above: docx-preview sets
+       its own box-shadow inline, and an inline style outranks any external rule
+       whatever its specificity. Without this the page keeps the library's
+       hardcoded rgba(0,0,0,0.5) instead of the theme's shadow token. */
+    box-shadow: var(--shadow-s) !important;
 }
 
 /* ==================== */
@@ -195,8 +203,11 @@
 
 /* Headings. The brand color is published as --kbc-brand-heading by the
    injector, sourced from COMPANY_STYLES so the preview and the DOCX export
-   cannot drift apart. */
-.kbc-preview-h1 {
+   cannot drift apart. Each rule is scoped under .kbc-root on purpose: the
+   reading view's own ".markdown-rendered h2" is specificity 0,1,1 and beats a
+   bare single class, which left every injected heading in the theme's heading
+   color. Verified live 2026-10-15; see docs/ui-inventory.md 8.12. */
+.kbc-root .kbc-preview-h1 {
     font-size: var(--kbc-font-h1);
     font-weight: bold;
     color: var(--kbc-brand-heading);
@@ -204,7 +215,7 @@
     margin-top: 0;
 }
 
-.kbc-preview-h2 {
+.kbc-root .kbc-preview-h2 {
     font-size: var(--kbc-font-h2);
     font-weight: bold;
     color: var(--kbc-brand-heading);
@@ -212,7 +223,7 @@
     margin-bottom: var(--kbc-space-2);
 }
 
-.kbc-preview-h3 {
+.kbc-root .kbc-preview-h3 {
     font-size: var(--kbc-font-h3);
     font-weight: bold;
     color: var(--kbc-brand-heading);

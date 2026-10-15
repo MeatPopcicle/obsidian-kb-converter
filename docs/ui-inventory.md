@@ -269,6 +269,44 @@ Not a bug, a property that behaves like one. The repo is symlinked into both Vau
 
 **Lesson worth generalizing to every plugin here**: `Object.assign({}, DEFAULTS, loaded)` is the standard Obsidian settings idiom and it is wrong for any settings interface with nested objects. It aliases rather than copies, and the damage lands on the module constant, which is shared by the load path, the reset path and every default-value read. Use `structuredClone` of the defaults as the merge target. A related defect remains unfixed and is deliberately out of scope: `Object.assign` replaces a nested object wholesale, so a `data.json` carrying a *partial* nested group loses its sibling defaults as `undefined`. Some call sites happen to have `||` fallbacks, which is containment by accident again.
 
+### 8.11 The preamble hider that only ever hid the title
+
+**Looked like from outside**: KB Preview rendered its frontmatter sections correctly, and the document's own H1 disappeared as intended, so the feature read as working. Below the injected sections the body's preamble paragraphs were still there, duplicating in prose what the Purpose section had just said. Easy to read as a content problem with the note rather than as a bug, which is why it survived two commits aimed specifically at this function (d1efb51, then 8c50c3c, whose message says it stopped relying on section wrappers).
+
+**Cause**: the walk started from `h1.closest('.markdown-preview-section')`. In the live reading view the sizer itself carries both classes: its className is `markdown-preview-sizer markdown-preview-section`. So `closest` returned the sizer, not a block wrapper inside it, and the sizer's `nextElementSibling` is nothing. The loop body never ran. The H1 was hidden by a separate line above the loop, which is why exactly one element, the title, was ever hidden.
+
+**How it was found**: live over CDP on 2026-10-15, by counting `.kbc-preview-hidden` elements in the real DOM (one, the H1) and then printing the ancestor chain, which showed `closest` resolving to the sizer with `same-as-sizer: true` and an empty sibling list.
+
+**Fix**: climb from the H1 to whichever ancestor is a direct child of the sizer (Obsidian wraps each rendered block in an `.el-*` div) and walk siblings from there. The comment in `hidePreamble` names the trap explicitly, because `closest('.markdown-preview-section')` is the reading that looks correct.
+
+**Lesson worth generalizing**: `closest()` against a class that the container also carries silently returns the container. In Obsidian's reading view, `.markdown-preview-sizer` and `.markdown-preview-section` are the same element, so any sibling walk anchored on the latter is a no-op. Anchor on "the ancestor that is a direct child of the known root" instead of on a class name.
+
+### 8.12 The brand color that the theme quietly outranked
+
+**Looked like from outside**: the whole point of publishing `--kbc-brand-heading` from `COMPANY_STYLES` is that the preview and the exported DOCX cannot drift apart. In the running app every injected heading was the theme's heading color (orange under Minimal Extended, dark), while the DOCX it previews uses `#4F81BD`. The preview looked fine on its own, which is the problem: you only see the defect by holding the two side by side, and the variable was present and correct the whole time, so inspecting the custom property proved nothing.
+
+**Cause**: specificity. The rules were written as `.kbc-preview-h1/h2/h3`, a single class, 0,1,0. Obsidian's own `app.css` carries `.markdown-rendered h2 { color: var(--h2-color) }` at 0,1,1, and our containers are injected inside `.markdown-rendered`. The theme wins every time.
+
+**How it was found**: live over CDP. Computed color was `rgb(255, 131, 43)` while `--kbc-brand-heading` on the same element resolved to `#4F81BD`, and a sweep of every matching rule that sets `color` returned `.markdown-rendered h2` from app.css alongside our own.
+
+**Fix**: scope each heading rule under the container class (`.kbc-root .kbc-preview-h2`, 0,2,0). No `!important`. Verified live afterwards: all three heading levels, in both the before and after containers, compute to `rgb(79, 129, 189)`.
+
+**Lesson worth generalizing, and a correction to how this plugin reads rule 3**: injecting into core DOM means inheriting the core stylesheet's specificity, not just its tokens. A single plugin class is not enough to style anything inside `.markdown-rendered`. This applies to every rule in the injected overlay, not only headings, so the container-scoped form is the default for that overlay rather than a fix for one case.
+
+**A probe bug worth recording with it**: the first sweep for matching rules returned nothing at all, which looked like "our stylesheet is not loaded". It was a bug in the probe, not in the plugin: modern Chrome gives every `CSSStyleRule` an empty `cssRules` list for nested CSS, so a walker that tests `if (r.cssRules)` before `r.selectorText` recurses into every style rule and inspects none of them. A tool that reports "no rules match" when it has actually skipped all of them is worse than one that errors.
+
+### 8.13 The third-party override that was renamed out from under itself
+
+**Looked like from outside**: a rendered DOCX sitting on a mid-gray slab in a dark theme, with the plugin's own CSS appearing to have no effect. Exactly the symptom recorded in 8.5, which was supposedly fixed.
+
+**Cause**: not the inline styles this time, but the selector. `renderDocx` passes `className: 'kbc-docx-body'` to `docxPreview.renderAsync`, and docx-preview derives the wrapper class from that option, so what it emits is `.kbc-docx-body-wrapper`. The override block still targeted `.kbc-docx-container .docx-wrapper`, the library's default name, which never appears in this plugin's DOM. Every rule in that block matched nothing, including the ones carrying `!important`. The fix recorded in 8.5 and the decision to namespace the library's output were correct individually and cancelled each other out.
+
+**How it was found**: live over CDP, by reading the computed background of the rendered wrapper (`rgb(128, 128, 128)`, the library's own gray) and then listing the container's children, which showed `.kbc-docx-body-wrapper` where the CSS expected `.docx-wrapper`. A screenshot shows the gray band around the white page.
+
+**Fix**: point the overrides at `.kbc-docx-body-wrapper`, keeping the container scoping. Verified live: the wrapper now computes to `rgb(22, 22, 22)`, matching `--background-primary`, with the page itself still white and selectable. A second defect in the same block surfaced during that check: the page's `box-shadow: var(--shadow-s)` was also inert, because docx-preview sets a shadow inline and an inline style outranks any external rule without `!important`. That rule now carries `!important` for the same documented reason as the background, and the page's shadow computes from the theme token.
+
+**Lesson worth generalizing**: renaming a third-party component's root class and styling that component are the same change and must move together. An override block written against a library's default class names is invisible to anyone reading the renderer call that renames them, and vice versa. Neither file looks wrong on its own. The only reliable check is to read the computed style of the live element, since dead CSS is silent by construction.
+
 ## 9. Known inconsistencies
 
 - **The shared kit is copied, not imported.** `src/notify.ts` and `src/modals.ts` are verbatim copies from obsidian-ui-kit-demo. Any fix to the kit has to be re-applied here by hand, and there is no mechanism that would tell anyone the copies had diverged. This is the single largest structural inconsistency, and its resolution is blocked on an unanswered question (section 10).
@@ -325,7 +363,9 @@ Section 12 says "the five hardcoded `#4F81BD` occurrences". There were three in 
 
 ## 11. Verification status and method
 
-**Nothing in this branch has been rendered in Obsidian.** The session that wrote commit 87f65ea had no way to drive the application. Every claim above is therefore `[TYPECHECKED]` or `[NEVER-RUN]`, and the distinction between them is exactly this:
+**Status changed on 2026-10-15: this UI has now been driven in the user's running Obsidian.** Until that date nothing here had ever been rendered, and the rest of this section was written on that basis; it is kept because most individual claims above still rest on the weaker methods. A session attached over CDP to the already-running Vault-Test window (Obsidian 1.13.7, Minimal Extended, dark) and exercised the reading-view overlay, the DOCX view, the toolbar and the settings tab against a purpose-written `kb_export` note and a real `.docx`. What that run proved, and what it could not, is recorded at the end of this section. Three defects it found are failures 8.11, 8.12 and 8.13, all fixed and re-verified in the same session.
+
+The method table below still governs every claim not listed as live-verified:
 
 | Method | What it proves | Labeled |
 | --- | --- | --- |
@@ -333,6 +373,7 @@ Section 12 says "the five hardcoded `#4F81BD` occurrences". There were three in 
 | Node smoke harness with a hand-written Obsidian stub | The code path executes and produces the asserted structure, headlessly | `[TYPECHECKED]` |
 | Grep sweeps over `styles.css` and `src/` | Textual facts: class counts, absence of color literals, absence of bare `Notice`, absence of legacy prefixes, absence of static inline styles | `[TYPECHECKED]` |
 | Nothing | Rendering, layout, CSS cascade, real event flow, Obsidian API behavior | `[NEVER-RUN]` |
+| CDP attach to the running Obsidian: evaluate in the page, read computed styles and geometry, click the real controls, capture screenshots | That the thing renders, where it sits, what color it actually computes to, and what happens when a real user action fires | `[VERIFIED-LIVE]` |
 
 What the harness actually exercised, in the run of 2026-08-09: the markdown-to-DOCX pipeline (produces a valid zip with expected byte length), KB section extraction (body sections win over frontmatter), preview HTML generation (uses `kbc-` classes, emits no legacy `kb-preview-` class, renders the conditional Reviewed By column), `notify` glyphs and durations (4000ms versus 8000ms), `notifyProgress` (persistent duration 0, in-place update, success glyph on finish), `ConfirmModal` (carries `kbc-root`, renders a button row, reports cancellation on dismissal), and the settings tab (6 `<details>` sections, 20 named settings, presence of the debug toggle, reset action, and danger zone, and an idempotent second `display()`).
 
@@ -340,10 +381,30 @@ What the harness cannot tell you, and what therefore remains unverified: whether
 
 **Historical context, not verification**: the pre-migration build of this plugin was in genuine use by the user, who has described its export, transclusion, callout, and reading-mode behavior from experience. That establishes the features worked at some point before commit d917e73. It says nothing about the current code, whose CSS classes, settings structure, feedback paths, and view layout all changed.
 
-**Next verification step** (also recorded in the session handoff): open a note carrying `kb_export` frontmatter in Vault-Ahead, click the header toggle, and confirm the overlay injects, the icon swaps, and scrolling does not thrash; then open a `.docx` and confirm the view fills the pane.
+### What the live run of 2026-10-15 established
+
+`[VERIFIED-LIVE]`, each by reading the live DOM or computed style rather than by eye alone:
+
+- The header toggle is a real `view.addAction()` entry, labeled "KB Preview: Off" / "KB Preview: On", and clicking it injects and removes the overlay. The icon swaps `lucide-file-text` to `lucide-file-check`, so the state is not signalled by color alone. This was the highest-risk unverified item and it passes.
+- Injection positions are correct: `.kbc-root.kbc-preview-before` is the first child of the sizer and `.kbc-root.kbc-preview-after` the last, with Purpose, Scope, Prerequisites and Dependencies before the body and Revision History after it, rendered as a four-column table.
+- Body-section skipping works against the rendered document, not just the AST: the note's own `## Related documents` suppressed the frontmatter copy of that section.
+- The MutationObserver survives real virtualized scrolling. Scrolling the note to the bottom in four steps and back to the top left exactly one before container and one after container at every sample, and six samples over 2.4 seconds afterwards stayed at one. The original container node was discarded by the virtualizer and a fresh one re-injected, which is the designed path and the one the infinite-loop fix in 8.2 guards.
+- The DOCX view's flex column fills its pane: toolbar 49px at the top with the container directly beneath it filling the remaining height, no clipped toolbar, no double scrollbar. This was the second-highest-risk item and it passes.
+- Both toolbar buttons render their icons (`lucide-file-input`, `lucide-external-link`) at 18px beside the label, with the sentence-case label from 68a74cb.
+- The settings danger zone uses Obsidian's own heading element, tinted with `--text-error` (`rgb(250, 77, 86)`), with no stale `h3` and no doubled border. Calling `display()` a second time reproduced six sections and kept the open one, so the `<details>` state fix in 8.3 holds against the real tab object.
+- The plugin's log path derives from `manifest.dir`, which in Vault-Test resolves to `.obsidian/plugins/obsidian-kb-converter`, the symlink's name rather than the manifest id. That is the live confirmation of the fix in 8.1.
+
+Still not verified, and why:
+
+- The painted result of the preamble fix (8.11). The fix was exercised against a replica of the live DOM shape, built from the structure measured in the same session, and hides the H1 and both preamble blocks while stopping at the first heading. It has not been seen painted, because the Obsidian window became occluded partway through the run and Chrome suspends `requestAnimationFrame` for a hidden page, which stops Obsidian's reading-view renderer from flushing its queued sections. Re-check: open the note in reading view with the window visible, enable KB Preview, and confirm the two preamble paragraphs under the divider are gone.
+- Aesthetic judgement generally: whether the spacing reads well, whether the focus ring is clearly visible under this theme, whether the injected sections look like the DOCX they stand for. Computed values were checked; taste was not.
+
+One thing the run ruled out rather than confirmed: the reading view in that vault scrolls horizontally, with wide paragraphs clipped at the right edge and the body table starting at a negative x. Measured with the overlay on and off, the numbers are identical (sizer scroll width 1146 against a client width of 1042 either way), so it is pre-existing in that vault or theme and not caused by this plugin.
 
 ## 12. Provenance
 
-The compliance work happened in the `obsidian-kb-converter` working session on host bellerophon, across 2026-08-09 (audit and migration) and 2026-08-13 (display-name prefix), on branch `fix/rulebook-compliance`, which is not merged. Relevant commits in order: c16758f (audit and plan, see [[rulebook-migration]]), d917e73 (all ten migration items), 87f65ea (display-name prefix for grouped plugin sort). The preceding code-quality work that produced most of section 8 is in f9e19c4 and b7e1a39 on branch `fix/code-evaluation-fixes`, same session.
+The compliance work happened in the `obsidian-kb-converter` working session on host bellerophon, across 2026-08-09 (audit and migration) and 2026-08-13 (display-name prefix), on branch `fix/rulebook-compliance`, merged into main on 2026-10-14 as 26bbd4d. Relevant commits in order: c16758f (audit and plan, see [[rulebook-migration]]), d917e73 (all ten migration items), 87f65ea (display-name prefix for grouped plugin sort). The preceding code-quality work that produced most of section 8 is in f9e19c4 and b7e1a39 on branch `fix/code-evaluation-fixes`, same session.
+
+Sections 8.11 to 8.13 and the live-verification part of section 11 come from the session of 2026-10-15, on branch `main` after the merge (26bbd4d), working over CDP against the user's running Obsidian. The fixes from that run are in a single commit alongside this document.
 
 This document was rewritten on 2026-09-19 at the request of the Obsidian Plug-in Synchronizer session, which is compiling the seven per-plugin inventories into one cross-plugin document, and follows the fixed section order it supplied. The previous version (2026-08-09, from commit b5561ee) described the pre-migration code and was replaced rather than edited. No code, CSS, structure, or naming was changed in the course of writing it.
