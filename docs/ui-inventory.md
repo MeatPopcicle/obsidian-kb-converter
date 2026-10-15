@@ -287,7 +287,7 @@ Not a bug, a property that behaves like one. The repo is symlinked into both Vau
 
 **Cause**: specificity. The rules were written as `.kbc-preview-h1/h2/h3`, a single class, 0,1,0. Obsidian's own `app.css` carries `.markdown-rendered h2 { color: var(--h2-color) }` at 0,1,1, and our containers are injected inside `.markdown-rendered`. The theme wins every time.
 
-**How it was found**: live over CDP. Computed color was `rgb(255, 131, 43)` while `--kbc-brand-heading` on the same element resolved to `#4F81BD`, and a sweep of every matching rule that sets `color` returned `.markdown-rendered h2` from app.css alongside our own.
+**How it was found**: live over CDP. The screenshot taken before the fix shows it, every injected heading in theme orange: ![[kb-preview-live-2026-10-15.png]] (it also shows failure 8.11, the two preamble paragraphs still visible below the divider). Computed color was `rgb(255, 131, 43)` while `--kbc-brand-heading` on the same element resolved to `#4F81BD`, and a sweep of every matching rule that sets `color` returned `.markdown-rendered h2` from app.css alongside our own.
 
 **Fix**: scope each heading rule under the container class (`.kbc-root .kbc-preview-h2`, 0,2,0). No `!important`. Verified live afterwards: all three heading levels, in both the before and after containers, compute to `rgb(79, 129, 189)`.
 
@@ -301,7 +301,7 @@ Not a bug, a property that behaves like one. The repo is symlinked into both Vau
 
 **Cause**: not the inline styles this time, but the selector. `renderDocx` passes `className: 'kbc-docx-body'` to `docxPreview.renderAsync`, and docx-preview derives the wrapper class from that option, so what it emits is `.kbc-docx-body-wrapper`. The override block still targeted `.kbc-docx-container .docx-wrapper`, the library's default name, which never appears in this plugin's DOM. Every rule in that block matched nothing, including the ones carrying `!important`. The fix recorded in 8.5 and the decision to namespace the library's output were correct individually and cancelled each other out.
 
-**How it was found**: live over CDP, by reading the computed background of the rendered wrapper (`rgb(128, 128, 128)`, the library's own gray) and then listing the container's children, which showed `.kbc-docx-body-wrapper` where the CSS expected `.docx-wrapper`. A screenshot shows the gray band around the white page.
+**How it was found**: live over CDP, by reading the computed background of the rendered wrapper (`rgb(128, 128, 128)`, the library's own gray) and then listing the container's children, which showed `.kbc-docx-body-wrapper` where the CSS expected `.docx-wrapper`. The screenshot taken before the fix shows the gray band around the white page, with the toolbar and its icons above it: ![[docx-view-live-2026-10-15.png]]
 
 **Fix**: point the overrides at `.kbc-docx-body-wrapper`, keeping the container scoping. Verified live: the wrapper now computes to `rgb(22, 22, 22)`, matching `--background-primary`, with the page itself still white and selectable. A second defect in the same block surfaced during that check: the page's `box-shadow: var(--shadow-s)` was also inert, because docx-preview sets a shadow inline and an inline style outranks any external rule without `!important`. That rule now carries `!important` for the same documented reason as the background, and the page's shadow computes from the theme token.
 
