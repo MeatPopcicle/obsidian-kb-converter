@@ -542,7 +542,7 @@ export class KBConverterSettingTab extends PluginSettingTab {
 
 		// ---------- Danger zone ----------
 		const dangerZone = containerEl.createDiv({ cls: 'kbc-danger-zone' });
-		dangerZone.createEl('h3', { text: 'Danger zone', cls: 'kbc-danger-zone-title' });
+		new Setting(dangerZone).setName('Danger zone').setHeading();
 
 		new Setting(dangerZone)
 			.setName('Delete source after conversion')

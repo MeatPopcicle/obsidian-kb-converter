@@ -60,9 +60,14 @@
     border-radius: var(--kbc-radius-m);
 }
 
-.kbc-danger-zone-title {
+/* Obsidian's own settings heading, tinted to mark the zone. */
+.kbc-danger-zone .setting-item-heading {
+    padding-top: 0;
+    border-top: none;
+}
+
+.kbc-danger-zone .setting-item-heading .setting-item-name {
     color: var(--text-error);
-    margin-top: 0;
 }
 
 /* ==================== */
@@ -116,6 +121,17 @@
     padding: var(--kbc-space-2) var(--kbc-space-3);
     border-bottom: 1px solid var(--background-modifier-border);
     background: var(--background-secondary);
+}
+
+/* Icon and label sit on one baseline inside a native button. */
+.kbc-docx-toolbar button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--kbc-space-1);
+}
+
+.kbc-docx-toolbar .kbc-button-icon {
+    display: inline-flex;
 }
 
 .kbc-docx-container {

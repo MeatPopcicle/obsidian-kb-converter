@@ -47,14 +47,22 @@ export class DocxView extends FileView {
 		const toolbar = this.contentEl.createDiv({ cls: 'kbc-docx-toolbar' });
 
 		// Obsidian's own button classes, used as-is rather than restyled
-		const convertBtn = toolbar.createEl('button', {
-			text: 'Convert to Markdown',
-			cls: 'mod-cta'
-		});
+		const convertBtn = this.createToolbarButton(toolbar, 'file-input', 'Convert to Markdown', 'mod-cta');
 		convertBtn.onclick = () => this.convertToMarkdown();
 
-		const openBtn = toolbar.createEl('button', { text: 'Open in External App' });
+		const openBtn = this.createToolbarButton(toolbar, 'external-link', 'Open in external app');
 		openBtn.onclick = () => this.openExternally();
+	}
+
+	/**
+	 * Icon plus label in a native button. The icon goes in its own span rather
+	 * than on the button itself, because setIcon replaces the element's content.
+	 */
+	private createToolbarButton(parent: HTMLElement, icon: string, label: string, cls?: string): HTMLButtonElement {
+		const button = parent.createEl('button', cls ? { cls } : {});
+		setIcon(button.createSpan({ cls: 'kbc-button-icon' }), icon);
+		button.createSpan({ text: label });
+		return button;
 	}
 
 	async renderDocx(file: TFile): Promise<void> {
