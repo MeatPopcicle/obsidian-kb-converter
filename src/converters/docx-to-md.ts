@@ -39,7 +39,7 @@ export class DocxToMdConverter {
 		// Custom rule for images - convert to Obsidian syntax
 		this.turndown.addRule('obsidianImages', {
 			filter: 'img',
-			replacement: (content, node) => {
+			replacement: (_content, node) => {
 				const img = node as HTMLImageElement;
 				const src = img.getAttribute('src') || '';
 				const alt = img.getAttribute('alt') || '';
@@ -88,11 +88,11 @@ export class DocxToMdConverter {
 		html = html.replace(/<th([^>]*)>\s*<\/th>/gi, '<th$1></th>');
 
 		// Handle multiple <p> tags in a cell (join with space)
-		html = html.replace(/<td([^>]*)>((?:\s*<p>[^<]*<\/p>\s*)+)<\/td>/gi, (match, attrs, content) => {
+		html = html.replace(/<td([^>]*)>((?:\s*<p>[^<]*<\/p>\s*)+)<\/td>/gi, (_match, attrs, content) => {
 			const text = content.replace(/<\/?p>/gi, ' ').trim().replace(/\s+/g, ' ');
 			return `<td${attrs}>${text}</td>`;
 		});
-		html = html.replace(/<th([^>]*)>((?:\s*<p>[^<]*<\/p>\s*)+)<\/th>/gi, (match, attrs, content) => {
+		html = html.replace(/<th([^>]*)>((?:\s*<p>[^<]*<\/p>\s*)+)<\/th>/gi, (_match, attrs, content) => {
 			const text = content.replace(/<\/?p>/gi, ' ').trim().replace(/\s+/g, ' ');
 			return `<th${attrs}>${text}</th>`;
 		});
@@ -456,6 +456,34 @@ export class DocxToMdConverter {
 	]);
 
 	/**
+	 * CLI commands that are also common English words. These need stronger
+	 * evidence than "has arguments" before a line is treated as a command,
+	 * otherwise prose like "Make sure the server is running" gets wrapped
+	 * in code formatting.
+	 */
+	private static readonly AMBIGUOUS_CLI_COMMANDS = new Set([
+		'alias', 'at', 'cal', 'cat', 'cd', 'code', 'command', 'convert', 'cut',
+		'date', 'echo', 'env', 'export', 'file', 'find', 'gem', 'go', 'hash',
+		'head', 'history', 'host', 'id', 'ip', 'jobs', 'kill', 'kind', 'less',
+		'locate', 'make', 'more', 'mount', 'ping', 'port', 'read', 'service',
+		'set', 'sort', 'source', 'su', 'tail', 'top', 'touch', 'type', 'unset',
+		'watch', 'which',
+	]);
+
+	/**
+	 * Inline pattern for "tool --flag" style mentions within prose.
+	 * Built once from the command list; requires at least one flag so
+	 * ambiguous words stay safe here. Command names are regex-escaped
+	 * (g++, clang++ would otherwise break the alternation).
+	 */
+	private static readonly TOOL_MENTION_PATTERN = new RegExp(
+		`\\b(${Array.from(DocxToMdConverter.CLI_COMMANDS)
+			.map(cmd => cmd.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+			.join('|')})\\s+([\\w.-]+(?:\\s+-{1,2}[\\w-]+(?:=\\S+)?)+)`,
+		'g'
+	);
+
+	/**
 	 * Check if a string looks like a CLI command
 	 */
 	private looksLikeCliCommand(text: string): boolean {
@@ -493,14 +521,19 @@ export class DocxToMdConverter {
 		// Check if it starts with a known CLI command
 		// But require more than just a single word - need arguments, flags, or operators
 		if (DocxToMdConverter.CLI_COMMANDS.has(firstWord)) {
-			// Single word alone is not enough - too many false positives
-			// Require at least: arguments, flags, pipes, redirects, etc.
 			const hasArguments = trimmed.includes(' ') && trimmed.split(/\s+/).length > 1;
 			const hasFlags = /\s-{1,2}[a-zA-Z]/.test(trimmed);
 			const hasOperators = /[|><;]/.test(trimmed);
 			const hasPath = /\/\w/.test(trimmed);
 			const hasUrl = /https?:/.test(trimmed);
 			const hasEquals = /\w=\w/.test(trimmed);
+
+			// Commands that double as English words ("make", "go", "set", ...)
+			// need syntactic evidence: flags, pipes, paths, URLs, or assignments.
+			// Plain arguments are not enough, or prose sentences get formatted.
+			if (DocxToMdConverter.AMBIGUOUS_CLI_COMMANDS.has(firstWord)) {
+				return hasFlags || hasOperators || hasPath || hasUrl || hasEquals;
+			}
 
 			if (hasArguments || hasFlags || hasOperators || hasPath || hasUrl || hasEquals) {
 				return true;
@@ -639,11 +672,8 @@ export class DocxToMdConverter {
 		});
 
 		// Pattern: specific CLI tool mentions followed by their syntax
-		const toolMentionPattern = new RegExp(
-			`\\b(${Array.from(DocxToMdConverter.CLI_COMMANDS).slice(0, 50).join('|')})\\s+([\\w.-]+(?:\\s+-{1,2}[\\w-]+(?:=\\S+)?)+)`,
-			'g'
-		);
-		line = line.replace(toolMentionPattern, (match, cmd, args) => {
+		DocxToMdConverter.TOOL_MENTION_PATTERN.lastIndex = 0;
+		line = line.replace(DocxToMdConverter.TOOL_MENTION_PATTERN, (match, cmd, args) => {
 			const fullCmd = `${cmd} ${args}`;
 			if (fullCmd.length < 60) {
 				return `\`${fullCmd}\``;

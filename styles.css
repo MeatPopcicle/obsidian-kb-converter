@@ -1,72 +1,276 @@
 /* KB Converter Plugin Styles */
 
-/* Settings tab styles */
-.kb-converter-settings h3 {
-    margin-top: 1.5em;
+/* ==================== */
+/* Design tokens        */
+/* ==================== */
+
+/* Tokens are declared on the plugin's own container class, never on :root.
+   The class goes on every surface the plugin owns: the DOCX view content,
+   the settings tab container, the injected preview containers, and the
+   plugin's modals (which render outside the panel subtree). */
+.kbc-root {
+    --kbc-space-1: 4px;
+    --kbc-space-2: 8px;
+    --kbc-space-3: 16px;
+    --kbc-radius-s: var(--radius-s, 4px);
+    --kbc-radius-m: var(--radius-m, 8px);
+    --kbc-font-label: var(--font-smallest);
+    --kbc-font-body: var(--font-ui-small);
+    /* Document-preview heading scale, relative so it tracks the reading view */
+    --kbc-font-h1: 1.6em;
+    --kbc-font-h2: 1.3em;
+    --kbc-font-h3: 1.1em;
 }
 
-/* DOCX Preview Styles */
-.docx-preview-toolbar {
+/* Keyboard focus. Themes cannot be relied on to provide a visible default,
+   so every interactive element the plugin renders gets an explicit ring. */
+.kbc-root :focus-visible,
+.kbc-preview-toggle:focus-visible {
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: 1px;
+}
+
+/* ==================== */
+/* Settings tab         */
+/* ==================== */
+
+.kbc-settings-section {
+    border-bottom: 1px solid var(--background-modifier-border);
+    padding: var(--kbc-space-2) 0;
+}
+
+.kbc-settings-section > summary {
+    cursor: pointer;
+    font-weight: 600;
+    padding: var(--kbc-space-1) 0;
+}
+
+.kbc-settings-section-body {
+    padding-left: var(--kbc-space-2);
+}
+
+.kbc-input-narrow {
+    width: 100px;
+}
+
+.kbc-danger-zone {
+    margin-top: var(--kbc-space-3);
+    padding: var(--kbc-space-3);
+    border: 1px solid var(--background-modifier-error);
+    border-radius: var(--kbc-radius-m);
+}
+
+.kbc-danger-zone-title {
+    color: var(--text-error);
+    margin-top: 0;
+}
+
+/* ==================== */
+/* Modals               */
+/* ==================== */
+
+.kbc-modal-hint {
+    color: var(--text-muted);
+    font-size: var(--kbc-font-label);
+}
+
+/* ==================== */
+/* Inline error box     */
+/* ==================== */
+
+/* Persistent operation errors that must not vanish with a toast */
+.kbc-inline-error {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--kbc-space-2);
+    margin: var(--kbc-space-3);
+    padding: var(--kbc-space-2) var(--kbc-space-3);
+    border: 1px solid var(--background-modifier-error);
+    border-radius: var(--kbc-radius-s);
+    background: var(--background-secondary);
+    color: var(--text-error);
+    font-size: var(--kbc-font-body);
+}
+
+.kbc-inline-error-icon {
+    display: flex;
+    flex-shrink: 0;
+}
+
+/* ==================== */
+/* DOCX preview view    */
+/* ==================== */
+
+.kbc-docx-view {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 0;
+}
+
+.kbc-docx-toolbar {
+    flex-shrink: 0;
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
-    padding: 8px 12px;
+    gap: var(--kbc-space-2);
+    padding: var(--kbc-space-2) var(--kbc-space-3);
     border-bottom: 1px solid var(--background-modifier-border);
     background: var(--background-secondary);
 }
 
-.docx-preview-btn {
-    padding: 6px 14px;
-    border-radius: 4px;
-    background: var(--interactive-accent);
-    color: var(--text-on-accent);
-    border: none;
-    cursor: pointer;
-    font-size: 13px;
-    font-weight: 500;
-    transition: background 0.1s ease;
-}
-
-.docx-preview-btn:hover {
-    background: var(--interactive-accent-hover);
-}
-
-.docx-preview-btn-secondary {
-    background: var(--background-modifier-border);
-    color: var(--text-normal);
-}
-
-.docx-preview-btn-secondary:hover {
-    background: var(--background-modifier-hover);
-}
-
-.docx-preview-container {
+.kbc-docx-container {
     overflow: auto;
-    height: calc(100% - 50px);
-    padding: 16px;
+    flex: 1;
+    padding: var(--kbc-space-3);
     background: var(--background-primary);
 }
 
-.docx-preview-body {
+.kbc-docx-body {
     max-width: 100%;
 }
 
-.docx-preview-error {
-    padding: 20px;
-    color: var(--text-error);
-    font-style: italic;
-}
-
-/* Override all docx-preview wrapper backgrounds */
-.docx-wrapper,
-.docx-wrapper > *:not(article):not(section) {
+/* Third-party docx-preview output. Overrides stay scoped under the plugin's
+   own container so they cannot leak into anything else that uses the library. */
+.kbc-docx-container .docx-wrapper,
+.kbc-docx-container .docx-wrapper > *:not(article):not(section) {
     padding: 0 !important;
     background: var(--background-primary) !important;
     background-color: var(--background-primary) !important;
 }
 
-.docx-wrapper article,
-.docx-wrapper section {
+.kbc-docx-container .docx-wrapper article,
+.kbc-docx-container .docx-wrapper section {
     user-select: text;
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+    box-shadow: var(--shadow-s);
+}
+
+/* ==================== */
+/* KB Preview Mode      */
+/* ==================== */
+
+/* Toggle button in the view header. The active state also changes icon and
+   label, so it is never signalled by color alone. */
+.kbc-preview-toggle.is-active {
+    color: var(--interactive-accent);
+}
+
+.kbc-preview-toggle.is-active svg {
+    stroke: var(--interactive-accent);
+}
+
+/* Hide the document's first H1 and preamble when KB Preview is active
+   (the title comes from frontmatter) */
+.kbc-preview-hidden {
+    display: none !important;
+}
+
+/* Section containers */
+.kbc-preview-before {
+    margin-bottom: var(--kbc-space-3);
+    padding-bottom: var(--kbc-space-3);
+    border-bottom: 2px solid var(--background-modifier-border);
+}
+
+.kbc-preview-after {
+    margin-top: var(--kbc-space-3);
+    padding-top: var(--kbc-space-3);
+    border-top: 2px solid var(--background-modifier-border);
+}
+
+/* Headings. The brand color is published as --kbc-brand-heading by the
+   injector, sourced from COMPANY_STYLES so the preview and the DOCX export
+   cannot drift apart. */
+.kbc-preview-h1 {
+    font-size: var(--kbc-font-h1);
+    font-weight: bold;
+    color: var(--kbc-brand-heading);
+    margin-bottom: var(--kbc-space-3);
+    margin-top: 0;
+}
+
+.kbc-preview-h2 {
+    font-size: var(--kbc-font-h2);
+    font-weight: bold;
+    color: var(--kbc-brand-heading);
+    margin-top: var(--kbc-space-3);
+    margin-bottom: var(--kbc-space-2);
+}
+
+.kbc-preview-h3 {
+    font-size: var(--kbc-font-h3);
+    font-weight: bold;
+    color: var(--kbc-brand-heading);
+    margin-top: var(--kbc-space-3);
+    margin-bottom: var(--kbc-space-1);
+}
+
+/* Paragraphs */
+.kbc-preview-paragraph {
+    margin: var(--kbc-space-2) 0;
+}
+
+/* Bullet lists */
+.kbc-preview-list {
+    list-style-type: disc;
+    padding-left: var(--kbc-space-3);
+    margin: var(--kbc-space-2) 0;
+}
+
+.kbc-preview-list-item {
+    margin-bottom: var(--kbc-space-1);
+}
+
+/* Labeled groups */
+.kbc-preview-group {
+    margin-bottom: var(--kbc-space-2);
+}
+
+.kbc-preview-label {
+    font-weight: bold;
+    margin-bottom: var(--kbc-space-1);
+    margin-top: var(--kbc-space-2);
+}
+
+/* Links */
+.kbc-preview-link {
+    color: var(--text-accent);
+    text-decoration: none;
+}
+
+.kbc-preview-link:hover {
+    text-decoration: underline;
+}
+
+.kbc-preview-wikilink {
+    color: var(--text-accent);
+    cursor: default;
+}
+
+/* Revision history table. Colors are published by the injector from the
+   export table style, so light and dark both render what the DOCX will
+   contain and no manual theme override is needed. */
+.kbc-preview-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: var(--kbc-space-3) 0;
+    font-size: var(--kbc-font-body);
+}
+
+.kbc-preview-table th {
+    background: var(--kbc-table-header-bg);
+    color: var(--kbc-table-header-text);
+    padding: var(--kbc-space-2) var(--kbc-space-3);
+    text-align: left;
+    border: 1px solid var(--kbc-table-border);
+    font-weight: 600;
+}
+
+.kbc-preview-table td {
+    padding: var(--kbc-space-2) var(--kbc-space-3);
+    border: 1px solid var(--kbc-table-border);
+    vertical-align: top;
+}
+
+.kbc-preview-table tbody tr:nth-child(even) {
+    background: var(--background-secondary);
 }

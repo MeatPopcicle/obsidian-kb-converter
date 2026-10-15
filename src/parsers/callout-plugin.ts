@@ -1,5 +1,5 @@
 import { Plugin } from 'unified';
-import { Root, Blockquote, Paragraph, Text } from 'mdast';
+import { Root, Blockquote, Content, Paragraph } from 'mdast';
 import { visit } from 'unist-util-visit';
 
 /**
@@ -9,7 +9,7 @@ export interface Callout {
 	type: 'callout';
 	calloutType: string;  // note, tip, warning, danger, info, question
 	title: string | null;
-	children: Array<Paragraph | Text>;
+	children: Content[];
 }
 
 // Extend mdast types to include our custom callout node
@@ -54,7 +54,7 @@ export const calloutPlugin: Plugin<[], Root> = () => {
 			const title = calloutMatch[2] || null;
 
 			// Extract content (everything after the callout marker)
-			const contentChildren: Array<Paragraph> = [];
+			const contentChildren: Content[] = [];
 
 			// Handle remaining text in the first paragraph after the callout marker
 			const remainingText = text.substring(calloutMatch[0].length).trim();
@@ -74,12 +74,10 @@ export const calloutPlugin: Plugin<[], Root> = () => {
 				}
 			}
 
-			// Add remaining blockquote children as content
+			// Add ALL remaining blockquote children as content
+			// (lists, code blocks, nested quotes - not just paragraphs)
 			for (let i = 1; i < node.children.length; i++) {
-				const child = node.children[i];
-				if (child.type === 'paragraph') {
-					contentChildren.push(child);
-				}
+				contentChildren.push(node.children[i]);
 			}
 
 			// Create the callout node

@@ -15,3 +15,6 @@ Thumbs.db
 
 # Obsidian
 data.json
+
+# Plugin log (written at runtime)
+kb-converter.log

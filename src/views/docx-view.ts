@@ -1,4 +1,4 @@
-import { FileView, TFile, WorkspaceLeaf } from 'obsidian';
+import { FileView, TFile, WorkspaceLeaf, setIcon } from 'obsidian';
 import * as docxPreview from 'docx-preview';
 import KBConverterPlugin from '../main';
 
@@ -25,43 +25,43 @@ export class DocxView extends FileView {
 		// Clear container
 		this.contentEl.empty();
 
+		// Token container class: this is a surface the plugin owns
+		this.contentEl.addClass('kbc-root');
+		this.contentEl.addClass('kbc-docx-view');
+
 		// Create toolbar with buttons
 		this.createToolbar();
 
 		// Create preview container
-		this.previewContainer = this.contentEl.createDiv({ cls: 'docx-preview-container' });
+		this.previewContainer = this.contentEl.createDiv({ cls: 'kbc-docx-container' });
 
 		// Render DOCX
 		await this.renderDocx(file);
 	}
 
-	async onUnloadFile(file: TFile): Promise<void> {
+	async onUnloadFile(_file: TFile): Promise<void> {
 		this.contentEl.empty();
 	}
 
 	createToolbar(): void {
-		const toolbar = this.contentEl.createDiv({ cls: 'docx-preview-toolbar' });
+		const toolbar = this.contentEl.createDiv({ cls: 'kbc-docx-toolbar' });
 
-		// Convert to Markdown button
+		// Obsidian's own button classes, used as-is rather than restyled
 		const convertBtn = toolbar.createEl('button', {
 			text: 'Convert to Markdown',
-			cls: 'docx-preview-btn'
+			cls: 'mod-cta'
 		});
 		convertBtn.onclick = () => this.convertToMarkdown();
 
-		// Open externally button
-		const openBtn = toolbar.createEl('button', {
-			text: 'Open in External App',
-			cls: 'docx-preview-btn docx-preview-btn-secondary'
-		});
+		const openBtn = toolbar.createEl('button', { text: 'Open in External App' });
 		openBtn.onclick = () => this.openExternally();
 	}
 
 	async renderDocx(file: TFile): Promise<void> {
 		try {
 			const buffer = await this.app.vault.readBinary(file);
-			await docxPreview.renderAsync(buffer, this.previewContainer, null, {
-				className: 'docx-preview-body',
+			await docxPreview.renderAsync(buffer, this.previewContainer, undefined, {
+				className: 'kbc-docx-body',
 				inWrapper: true,
 				ignoreWidth: false,
 				ignoreHeight: false,
@@ -69,12 +69,21 @@ export class DocxView extends FileView {
 				renderFooters: true
 			});
 		} catch (error) {
-			console.error('Failed to render DOCX:', error);
-			this.previewContainer.createEl('div', {
-				text: `Failed to render preview: ${error.message}`,
-				cls: 'docx-preview-error'
-			});
+			this.plugin.logger.error(`Failed to render DOCX preview: ${file.path}`, error);
+			this.showInlineError(`Failed to render preview: ${error.message}`);
 		}
+	}
+
+	/**
+	 * Persistent inline error. Render failures stay on screen until the file is
+	 * reloaded, so they use the inline error box rather than a toast that
+	 * disappears before the user reads it.
+	 */
+	private showInlineError(message: string): void {
+		const box = this.previewContainer.createDiv({ cls: 'kbc-inline-error' });
+		const icon = box.createSpan({ cls: 'kbc-inline-error-icon' });
+		setIcon(icon, 'alert-triangle');
+		box.createSpan({ text: message });
 	}
 
 	async convertToMarkdown(): Promise<void> {
