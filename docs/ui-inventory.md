@@ -249,6 +249,26 @@ All three fixed in commit f9e19c4, along with links losing their URLs (exported 
 
 Not a bug, a property that behaves like one. The repo is symlinked into both Vault-Ahead and Vault-Test, so the two vaults share a single `data.json`. Changing a setting in one changes it in the other, and a settings reset in one wipes the other's. Documented in the README so it is not rediscovered as a mystery.
 
+### 8.10 The settings load that handed out the defaults object itself
+
+**Looked like from outside**: nothing, in the normal case, which is why it survived a full code evaluation and a rulebook audit without being noticed. Settings saved and reloaded correctly, every control worked, and the corruption was invisible until a vault had a `data.json` missing a nested key. Then edits to that section wrote through into the module constant for the rest of the session, and "Reset all settings" reported success while restoring the already-corrupted values.
+
+**Cause**: `loadSettings` merged with `Object.assign({}, DEFAULT_SETTINGS, await this.loadData())`. The merge is shallow, so any nested object absent from `data.json` was not copied, it was aliased: `this.settings.importSettings` and `DEFAULT_SETTINGS.importSettings` became the same object. The settings tab then mutates nested fields in place at 17 sites.
+
+**Why it stayed hidden**: three separate things conspired.
+
+- The obvious grep undercounts. Only 4 of the 17 write sites say `this.plugin.settings.importSettings`; the other 13 go through a local alias established once at `settings.ts:226` (`const importSettings = this.plugin.settings.importSettings`), so a search for the settings path finds a quarter of the exposure.
+- The reset path looked more wrong the closer it was examined, and was in fact the decoy. It used `JSON.parse(JSON.stringify(DEFAULT_SETTINGS))`, a correct deep clone. The clone was never the problem; its source had already been mutated. A reviewer who checks the reset line concludes the code is careful.
+- The trigger is not "fresh install". It is any nested key absent from `data.json`, which includes an older install predating a newly added settings group. A fresh-install-only reading makes it look like a case nobody hits.
+
+**What it nearly cost**: the sharpest consequence is that reset could not disarm `deleteSourceAfterConversion`. A user who turned on source deletion, hit a problem, and reset everything would have been told the settings were restored to defaults while the deletion setting stayed on. The only thing that kept that from being data loss is the per-deletion confirmation added in the rulebook-compliance pass (d917e73), for unrelated reasons. That containment was luck, not design: before that commit the same defect would have silently kept deleting source files after a reset that claimed to have stopped it.
+
+**Fix** (commit 19683b0), two lines and a comment that says not to simplify them: `Object.assign(structuredClone(DEFAULT_SETTINGS), await this.loadData())` on load, and `structuredClone(DEFAULT_SETTINGS)` on reset. Verified by 13 headless checks over three cases: a fresh install, a `data.json` missing `kbPreview`, and a control asserting the old shallow merge still aliases, so the test would fail if the fix were reverted.
+
+**Found by**: a read-only review from the vault-spec-maintainer session, not by this project's own audits. Worth recording, because it says something about what code reading catches. Two passes over this file by the session that wrote it missed a defect that a cold reader with no stake in the code found by looking at one line.
+
+**Lesson worth generalizing to every plugin here**: `Object.assign({}, DEFAULTS, loaded)` is the standard Obsidian settings idiom and it is wrong for any settings interface with nested objects. It aliases rather than copies, and the damage lands on the module constant, which is shared by the load path, the reset path and every default-value read. Use `structuredClone` of the defaults as the merge target. A related defect remains unfixed and is deliberately out of scope: `Object.assign` replaces a nested object wholesale, so a `data.json` carrying a *partial* nested group loses its sibling defaults as `undefined`. Some call sites happen to have `||` fallbacks, which is containment by accident again.
+
 ## 9. Known inconsistencies
 
 - **The shared kit is copied, not imported.** `src/notify.ts` and `src/modals.ts` are verbatim copies from obsidian-ui-kit-demo. Any fix to the kit has to be re-applied here by hand, and there is no mechanism that would tell anyone the copies had diverged. This is the single largest structural inconsistency, and its resolution is blocked on an unanswered question (section 10).
