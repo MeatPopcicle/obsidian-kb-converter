@@ -34,40 +34,78 @@
 /* Settings tab         */
 /* ==================== */
 
-.kbc-settings-section {
-    border-bottom: 1px solid var(--background-modifier-border);
-    padding: var(--kbc-space-2) 0;
+/* The tile grammar itself is the kbc-set block at the end of this file, copied
+   from the shared kit seed. What follows is only what this plugin's settings
+   page adds on top of it. */
+
+/* A live line that shows several lines of what will be written (the source
+   callout), rather than one value. */
+.kbc-set .kbc-set-live.is-pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
-.kbc-settings-section > summary {
-    cursor: pointer;
-    font-weight: 600;
-    padding: var(--kbc-space-1) 0;
+/* A card row whose name is fixed in code (the three document types), so the
+   name is a label and not an editable field. */
+.kbc-set-row-name {
+    color: var(--text-faint);
+    white-space: nowrap;
 }
 
-.kbc-settings-section-body {
-    padding-left: var(--kbc-space-2);
+/* The DOCX styling section: the export's own colors, shown as data. */
+.kbc-set-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--kbc-space-2) var(--kbc-space-3);
 }
 
-.kbc-input-narrow {
-    width: 100px;
+.kbc-set-swatch {
+    display: flex;
+    align-items: center;
+    gap: var(--kbc-space-2);
+    font-family: var(--font-monospace);
+    font-size: var(--kbc-font-label);
+    color: var(--text-muted);
 }
 
-.kbc-danger-zone {
-    margin-top: var(--kbc-space-3);
-    padding: var(--kbc-space-3);
-    border: 1px solid var(--background-modifier-error);
-    border-radius: var(--kbc-radius-m);
+.kbc-set-chip {
+    width: 28px;
+    height: 16px;
+    border-radius: var(--kbc-radius-s);
+    border: var(--border-width) solid var(--background-modifier-border);
+    border-left-width: 3px;
+    border-left-style: solid;
+    flex: none;
 }
 
-/* Obsidian's own settings heading, tinted to mark the zone. */
-.kbc-danger-zone .setting-item-heading {
-    padding-top: 0;
-    border-top: none;
+/* The log path: a fact rather than a setting, under the danger strips beside
+   the switch that decides what goes into it. */
+.kbc-set-log {
+    display: flex;
+    align-items: center;
+    gap: var(--kbc-space-2);
+    margin-top: var(--kbc-space-2);
+    padding: 0 var(--kbc-space-3);
+    font-family: var(--font-monospace);
+    font-size: var(--kbc-font-label);
+    color: var(--text-faint);
 }
 
-.kbc-danger-zone .setting-item-heading .setting-item-name {
-    color: var(--text-error);
+.kbc-set-log-label {
+    text-transform: uppercase;
+    letter-spacing: var(--kbc-track);
+}
+
+.kbc-set-log-path {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* A field in fault: the one case on this page is a custom output folder with no
+   path, which otherwise exports to the note's folder in silence. */
+.kbc-set input.kbc-set-text.is-fault {
+    border-color: var(--text-error);
 }
 
 /* ==================== */
@@ -301,3 +339,565 @@
 .kbc-preview-table tbody tr:nth-child(even) {
     background: var(--background-secondary);
 }
+
+
+/* ==========================================================================
+   Settings seed: the tile grammar (rule 4, "The settings look"). Ported from TMS 2026-11-25 (its styles.css at 3988ff5, merged as ed34a96) with the prefix changed; pairs with src/settingsControls.ts and src/icon.ts. Copied into KB Converter 2026-11-25 from the kit seed in obsidian-ui-kit-demo 10672f3, with the prefix changed and nothing else. The container carries .kbc-root as well, and these tokens are declared after it, so inside the settings page the seed's values win: the two agree on spacing and radius, and the seed's smaller label size is the one the tile grammar was drawn at. */
+.kbc-set {
+  --kbc-space-0: var(--size-2-1, 2px);
+  --kbc-space-1: var(--size-4-1, 4px);
+  --kbc-space-2: var(--size-4-2, 8px);
+  --kbc-space-3: var(--size-4-4, 16px);
+  --kbc-radius-s: var(--radius-s, 4px);
+  --kbc-radius-m: var(--radius-m, 8px);
+  --kbc-edge: 3px;
+  --kbc-font-display: var(--font-ui-medium);
+  --kbc-font-label: calc(var(--font-ui-small) * 0.8);
+  --kbc-font-body: var(--font-ui-small);
+  --kbc-track: 0.08em;
+}
+/* ---- settings: the tile grammar (UI rulebook rule 4, "The settings look").
+   This block plus src/ui/settingsControls.ts is the liftable kit surface.
+
+   The settings page is Obsidian's and carries NO plugin color (user ruling
+   2026-11-24): one accent, the theme's --interactive-accent, on the on
+   switch, the active segment, the slider, focus, a card's edge and the
+   capture badge. Red (--text-error) marks danger or a real fault and nothing
+   else. The Colors setting does not reach this page. ---- */
+/* Fill the settings pane: full-width section rules, cards, and strips are
+   the anchoring structure; only prose keeps a readable measure. The page is
+   its own container, so the grid can drop to one column in a narrow pane. */
+.kbc-set {
+  padding-top: var(--kbc-space-2);
+  container-type: inline-size;
+  container-name: kbc-set;
+}
+/* Rule 9: a visible focus ring on every control. Inputs carry Obsidian's
+   focus shadow by default; it is replaced by the same ring as everything
+   else, so one focus language covers the page. */
+.kbc-set :focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+.kbc-set-sec {
+  margin-bottom: calc(var(--kbc-space-3) * 1.5);
+}
+/* Obsidian pads and styles headings in a settings tab; the fold header is a
+   heading only for assistive technology and takes none of that. */
+.kbc-set h3.kbc-set-h {
+  margin: 0;
+  padding: 0;
+  border: none;
+  font-size: inherit;
+  font-weight: inherit;
+}
+.kbc-set-head,
+.kbc-set button.kbc-set-head {
+  display: flex;
+  align-items: center;
+  gap: var(--kbc-space-2);
+  width: 100%;
+  font-family: var(--font-monospace);
+  font-size: var(--kbc-font-label);
+  text-transform: uppercase;
+  letter-spacing: var(--kbc-track);
+  color: var(--text-muted);
+  margin-bottom: var(--kbc-space-2);
+}
+/* A folding header is a real button wearing the header's look. */
+.kbc-set button.kbc-set-head {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: var(--kbc-space-1) 0;
+  min-height: 0;
+  height: auto;
+  cursor: pointer;
+  text-align: left;
+  border-radius: var(--kbc-radius-s);
+}
+.kbc-set button.kbc-set-head:hover .kbc-set-title {
+  color: var(--text-normal);
+}
+.kbc-set-chev {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-faint);
+  transition: transform 0.12s ease;
+}
+.kbc-set-head[aria-expanded='true'] .kbc-set-chev {
+  transform: rotate(90deg);
+}
+.kbc-set-title {
+  flex: none;
+}
+/* What a folded section says at a glance; computed from the settings, and
+   only shown while the section is shut. */
+.kbc-set-sum {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-faint);
+}
+.kbc-set-head[aria-expanded='true'] .kbc-set-sum {
+  display: none;
+}
+.kbc-set-sec.is-closed {
+  margin-bottom: var(--kbc-space-2);
+}
+.kbc-set-body[hidden] {
+  display: none;
+}
+.kbc-set-rule {
+  flex: 1;
+  height: var(--border-width);
+  background: var(--background-modifier-border);
+}
+.kbc-set p.kbc-set-note {
+  color: var(--text-muted);
+  font-size: var(--kbc-font-body);
+  margin: var(--kbc-space-2) 0;
+  max-width: 60ch;
+}
+.kbc-set-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--kbc-space-2) var(--kbc-space-2);
+}
+/* Rule 5: nothing jumps and nothing is cut off. One column when narrow. */
+@container kbc-set (max-width: 520px) {
+  .kbc-set-grid {
+    grid-template-columns: 1fr;
+  }
+  .kbc-set-row {
+    grid-template-columns: auto 1fr auto;
+  }
+  .kbc-set-row .kbc-set-live {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    white-space: normal;
+  }
+}
+/* Fields are tiles: the same containment grammar as the scope cards and the
+   danger strip, at lighter weight. A bare label + control floats; a bounded
+   one belongs. */
+.kbc-set-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kbc-space-2);
+  min-width: 0;
+  background: var(--background-secondary);
+  border: var(--border-width) solid var(--background-modifier-border);
+  border-radius: var(--kbc-radius-m);
+  padding: var(--kbc-space-2) var(--kbc-space-3) var(--kbc-space-3);
+}
+.kbc-set-field.is-full {
+  grid-column: 1 / -1;
+}
+/* A setting governed by a switch that is off: dimmed in place, and that is
+   the only mark. No bar and no indent (user ruling 2026-11-24). */
+.kbc-set .is-dim {
+  opacity: 0.45;
+}
+.kbc-set-label {
+  font-family: var(--font-monospace);
+  font-size: var(--kbc-font-label);
+  text-transform: uppercase;
+  letter-spacing: var(--kbc-track);
+  color: var(--text-faint);
+}
+/* A field's description: a short muted line under its control. */
+.kbc-set p.kbc-set-desc {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--kbc-font-label);
+  line-height: var(--line-height-tight);
+  max-width: 60ch;
+}
+/* A live line: what the current value does. Muted; red only for a fault. */
+.kbc-set-live {
+  font-family: var(--font-monospace);
+  font-size: var(--kbc-font-label);
+  color: var(--text-faint);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  border-radius: var(--kbc-radius-s);
+}
+.kbc-set-field > .kbc-set-live {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.kbc-set-live.is-fault {
+  color: var(--text-error);
+}
+/* A switch and, under it, its description. */
+.kbc-set-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kbc-space-1);
+  min-width: 0;
+}
+.kbc-set-seg {
+  display: flex;
+  border: var(--border-width) solid var(--background-modifier-border);
+  border-radius: var(--kbc-radius-s);
+  overflow: hidden;
+  width: fit-content;
+  max-width: 100%;
+}
+.kbc-set .kbc-set-seg button {
+  font-family: var(--font-monospace);
+  font-size: var(--kbc-font-label);
+  padding: var(--kbc-space-1) var(--kbc-space-2);
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  min-height: 0;
+  height: auto;
+  box-shadow: none;
+  cursor: pointer;
+}
+.kbc-set .kbc-set-seg button + button {
+  border-left: var(--border-width) solid var(--background-modifier-border);
+}
+.kbc-set .kbc-set-seg button:hover {
+  background: var(--background-modifier-hover);
+}
+.kbc-set .kbc-set-seg button.is-active {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+/* The ring sits inside the segment, or the group's clipping would cut it. */
+.kbc-set .kbc-set-seg button:focus-visible {
+  outline-offset: -2px;
+  outline-color: var(--text-normal);
+}
+/* The switch: one button holding the pill and its sentence. */
+.kbc-set button.kbc-set-sw {
+  display: flex;
+  align-items: center;
+  gap: var(--kbc-space-2);
+  width: fit-content;
+  max-width: 100%;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  min-height: 0;
+  height: auto;
+  cursor: pointer;
+  text-align: left;
+  white-space: normal;
+  font-size: var(--kbc-font-body);
+  color: var(--text-normal);
+  border-radius: var(--kbc-radius-s);
+}
+.kbc-set-sw-track {
+  /* Geometry rides Obsidian toggle variables (34/15/2px here), height and
+     knob travel derived so the whole switch follows a theme that resizes
+     them. The pill radius stays literal: any value over half the height. */
+  width: var(--toggle-s-width, 34px);
+  height: calc(var(--toggle-s-thumb-height, 15px) + 2 * var(--toggle-s-border-width, 2px));
+  border-radius: 100px;
+  /* The hover border color, not the plain one: in Minimal dark the plain color
+     equals the tile behind it, which leaves an off switch showing only its knob.
+     This is the color Obsidian's own off toggle uses. */
+  background: var(--background-modifier-border-hover);
+  position: relative;
+  flex: none;
+  transition: background 0.15s ease;
+}
+.kbc-set-sw-track::after {
+  content: '';
+  position: absolute;
+  top: var(--toggle-s-border-width, 2px);
+  left: var(--toggle-s-border-width, 2px);
+  width: var(--toggle-s-thumb-width, 15px);
+  height: var(--toggle-s-thumb-height, 15px);
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: left 0.15s ease, background 0.15s ease;
+}
+.kbc-set-sw[aria-checked='true'] .kbc-set-sw-track {
+  background: var(--interactive-accent);
+}
+.kbc-set-sw[aria-checked='true'] .kbc-set-sw-track::after {
+  left: calc(var(--toggle-s-width, 34px) - var(--toggle-s-thumb-width, 15px) - var(--toggle-s-border-width, 2px));
+  background: var(--text-on-accent);
+}
+.kbc-set .kbc-set-slider {
+  display: flex;
+  align-items: center;
+  gap: var(--kbc-space-2);
+}
+.kbc-set .kbc-set-slider input[type='range'] {
+  accent-color: var(--interactive-accent);
+  /* Deliberate literal: a chosen control length; Obsidian has no
+     slider-length variable to ride. */
+  width: 150px;
+  max-width: 100%;
+  min-width: 0;
+}
+.kbc-set-slider-val {
+  font-family: var(--font-monospace);
+  font-size: var(--kbc-font-label);
+  color: var(--text-muted);
+  min-width: 3.4em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.kbc-set input.kbc-set-text,
+.kbc-set input.kbc-set-text:hover,
+.kbc-set input.kbc-set-text:focus {
+  width: 100%;
+  background: var(--background-primary);
+  border: var(--border-width) solid var(--background-modifier-border);
+  border-radius: var(--kbc-radius-s);
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--kbc-font-body);
+  padding: var(--kbc-space-1) var(--kbc-space-2);
+  height: auto;
+}
+.kbc-set input.kbc-set-text.is-mono {
+  font-family: var(--font-monospace);
+}
+.kbc-set button.kbc-set-iconbtn {
+  background: transparent;
+  border: none;
+  min-height: 0;
+  height: auto;
+  padding: 0 var(--kbc-space-1);
+  color: var(--text-faint);
+  cursor: pointer;
+  box-shadow: none;
+  position: relative;
+}
+.kbc-set button.kbc-set-iconbtn:hover:not(:disabled) {
+  color: var(--text-error);
+}
+.kbc-set button.kbc-set-iconbtn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+/* Icons on this page take the size of the text around them. */
+.kbc-set .kbc-lc svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Object cards: one named object, one card; its sources one homogeneous
+   list of rows; destruction in the footer, apart from the fields. */
+.kbc-set-card {
+  border: var(--border-width) solid var(--background-modifier-border);
+  border-left: var(--kbc-edge) solid var(--interactive-accent);
+  border-radius: var(--kbc-radius-m);
+  background: var(--background-secondary);
+  padding: var(--kbc-space-3) var(--kbc-space-3) var(--kbc-space-2);
+  margin-bottom: var(--kbc-space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--kbc-space-2);
+}
+.kbc-set input.kbc-set-card-name,
+.kbc-set input.kbc-set-card-name:hover,
+.kbc-set input.kbc-set-card-name:focus {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+  font-size: var(--kbc-font-display);
+  padding: 0;
+  height: auto;
+  width: 12em;
+  max-width: 100%;
+}
+.kbc-set-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kbc-space-0);
+}
+.kbc-set-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: var(--kbc-space-2);
+  padding: var(--kbc-space-1) var(--kbc-space-1);
+  border-radius: var(--kbc-radius-s);
+  font-family: var(--font-monospace);
+  font-size: var(--kbc-font-body);
+  color: var(--text-muted);
+  position: relative;
+}
+.kbc-set-row:hover {
+  background: var(--background-modifier-hover);
+}
+.kbc-set-row-icon {
+  color: var(--text-faint);
+  width: 1.1em;
+  text-align: center;
+  flex: none;
+}
+.kbc-set .kbc-set-row input,
+.kbc-set .kbc-set-row input:hover,
+.kbc-set .kbc-set-row input:focus {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-family: var(--font-monospace);
+  font-size: var(--kbc-font-body);
+  padding: 0;
+  height: auto;
+  width: 100%;
+  min-width: 0;
+}
+.kbc-set .kbc-set-row input:focus {
+  color: var(--text-normal);
+}
+/* Borderless inputs show focus as an underline in the accent, in place of
+   the ring (this rule sits after the resets above so it wins over them): a ring around a borderless field reads as a box appearing. */
+.kbc-set input.kbc-set-card-name:focus-visible,
+.kbc-set .kbc-set-row input:focus-visible {
+  outline: none;
+  box-shadow: inset 0 -2px 0 var(--interactive-accent);
+}
+.kbc-set-badge {
+  font-family: var(--font-monospace);
+  font-size: var(--kbc-font-label);
+  text-transform: uppercase;
+  letter-spacing: var(--kbc-track);
+  color: var(--interactive-accent);
+  border: var(--border-width) solid var(--interactive-accent);
+  border-radius: 100px;
+  padding: 0 var(--kbc-space-2);
+  cursor: default;
+  position: relative;
+}
+/* The add affordance: a ghost row inside the collection it adds to. */
+.kbc-set button.kbc-set-ghost {
+  display: flex;
+  align-items: center;
+  gap: var(--kbc-space-2);
+  width: 100%;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  min-height: 0;
+  height: auto;
+  padding: var(--kbc-space-1) var(--kbc-space-1);
+  border-radius: var(--kbc-radius-s);
+  font-family: var(--font-monospace);
+  font-size: var(--kbc-font-body);
+  color: var(--text-faint);
+  cursor: pointer;
+  text-align: left;
+  justify-content: flex-start;
+}
+.kbc-set button.kbc-set-ghost:hover {
+  color: var(--interactive-accent);
+}
+/* Adding a whole card: the same ghost, dashed and full width. */
+.kbc-set button.kbc-set-ghost.is-big {
+  justify-content: center;
+  font-size: var(--kbc-font-label);
+  border: var(--border-width) dashed var(--background-modifier-border);
+  border-radius: var(--kbc-radius-m);
+  padding: var(--kbc-space-2);
+}
+.kbc-set button.kbc-set-ghost.is-big:hover {
+  border-color: var(--interactive-accent);
+}
+.kbc-set-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--kbc-space-2);
+  border-top: var(--border-width) solid var(--background-modifier-border);
+  padding-top: var(--kbc-space-2);
+}
+.kbc-set button.kbc-set-linkbtn {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  min-height: 0;
+  height: auto;
+  padding: 0 var(--kbc-space-1);
+  font-size: var(--kbc-font-label);
+  color: var(--text-muted);
+  cursor: pointer;
+  border-radius: var(--kbc-radius-s);
+}
+.kbc-set button.kbc-set-linkbtn:hover:not(:disabled) {
+  color: var(--text-error);
+}
+.kbc-set button.kbc-set-linkbtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Danger: a slim red strip, not a shouting box. */
+.kbc-set-danger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--kbc-space-2) var(--kbc-space-3);
+  border-left: var(--kbc-edge) solid var(--text-error);
+  background: var(--background-secondary);
+  border-radius: var(--kbc-radius-s);
+  padding: var(--kbc-space-2) var(--kbc-space-3);
+}
+.kbc-set button.kbc-set-btn-warn {
+  background: transparent;
+  border: var(--border-width) solid var(--text-error);
+  border-radius: var(--kbc-radius-s);
+  color: var(--text-error);
+  font-size: var(--kbc-font-body);
+  padding: var(--kbc-space-1) var(--kbc-space-3);
+  min-height: 0;
+  height: auto;
+  box-shadow: none;
+  cursor: pointer;
+}
+.kbc-set button.kbc-set-btn-warn:focus-visible {
+  outline-color: var(--text-error);
+}
+
+/* Icons: Nerd Font glyphs (rule 8), or plain text when the setting is off. */
+.kbc-nf {
+  font-family: 'Symbols Nerd Font', 'Symbols Nerd Font Mono', var(--font-monospace);
+  font-size: 14px;
+  line-height: 1;
+  width: 16px;
+  text-align: center;
+  display: inline-block;
+  flex: none;
+  font-style: normal;
+  font-weight: 400;
+}
+/* The Nerd Font switch off: Obsidian's own icon, drawn by setIcon into the
+   same box the glyph would have had (the element carries .kbc-nf too). */
+.kbc-lc {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.kbc-lc svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.kbc-nf-text {
+  font-size: var(--font-smallest);
+  line-height: 1;
+  flex: none;
+  white-space: nowrap;
+}
+

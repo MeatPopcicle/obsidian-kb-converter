@@ -1,5 +1,7 @@
-import { Plugin, TFile, normalizePath, MarkdownView, setIcon } from 'obsidian';
-import { KBConverterSettings, DEFAULT_SETTINGS, KBConverterSettingTab } from './settings';
+import { Plugin, TFile, normalizePath, MarkdownView, MenuItem } from 'obsidian';
+import { KBConverterSettings, DEFAULT_SETTINGS, KBConverterSettingTab, ImportSettings, SOURCE_CALLOUT_TYPES, SourceCalloutType } from './settings';
+import { drawIcon, IconDef } from './icon';
+import { GLYPHS } from './glyphs';
 import { ConfirmModal } from './modals';
 import { notify, notifyProgress, ProgressNotice } from './notify';
 import { COMPANY_STYLES } from './generators/company-styles';
@@ -15,6 +17,26 @@ import { generatePreviewHtml } from './generators/html-section-generator';
 import { extractKBSections, ExtractedSections, findKBSectionHeadings } from './utils/section-extractor';
 import { DOCUMENT_FIELD_CONFIGS, KBExportFrontmatter } from './types/document-schemas';
 import { stringify as stringifyYaml } from 'yaml';
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+	v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Fill `defaults` from `stored`, one key at a time and all the way down. A stored
+ * object contributes its own keys and leaves the rest of the default in place, so a
+ * setting added inside a nested object since the vault last saved still arrives with
+ * its default. Arrays and primitives replace wholesale.
+ */
+function mergeDefaults(defaults: unknown, stored: unknown): unknown {
+	if (!isPlainObject(defaults) || !isPlainObject(stored)) {
+		return stored === undefined ? defaults : stored;
+	}
+	const out: Record<string, unknown> = defaults;
+	for (const [key, value] of Object.entries(stored)) {
+		out[key] = key in out ? mergeDefaults(out[key], value) : value;
+	}
+	return out;
+}
 
 // Type for accessing extracted section fields by key
 type ExtractedSectionsFields = Pick<ExtractedSections, 'purpose' | 'scope' | 'prerequisites' | 'dependencies' | 'related_documents'>;
@@ -106,8 +128,8 @@ export default class KBConverterPlugin extends Plugin {
 					menu.addItem((item) => {
 						item
 							.setTitle('Export to DOCX')
-							.setIcon('file-output')
 							.onClick(() => this.exportToDocx(file));
+						this.setMenuIcon(item, GLYPHS.export);
 					});
 				}
 			})
@@ -120,8 +142,8 @@ export default class KBConverterPlugin extends Plugin {
 					menu.addItem((item) => {
 						item
 							.setTitle('Convert to Markdown')
-							.setIcon('file-input')
 							.onClick(() => this.convertDocxFromVault(file));
+						this.setMenuIcon(item, GLYPHS.import);
 					});
 				}
 			})
@@ -250,6 +272,8 @@ export default class KBConverterPlugin extends Plugin {
 
 		// addAction is the sanctioned API for view header buttons; the plugin
 		// does not insert its own elements into core's .view-actions
+		// The icon named here is drawn over at once by updateToggleState, which picks
+		// the glyph or the Obsidian icon according to the Nerd Font setting.
 		const toggleBtn = view.addAction('file-text', 'Toggle KB Preview', async () => {
 			if (!view.file) {
 				this.logger.debug('[KB Preview] No file in view');
@@ -280,7 +304,7 @@ export default class KBConverterPlugin extends Plugin {
 	private updateToggleState(toggleBtn: HTMLElement, filePath: string): void {
 		const isEnabled = this.isKBPreviewEnabled(filePath);
 		toggleBtn.toggleClass('is-active', isEnabled);
-		setIcon(toggleBtn, isEnabled ? 'file-check' : 'file-text');
+		drawIcon(toggleBtn, isEnabled ? GLYPHS.previewOn : GLYPHS.previewOff, this.settings.nerdFontIcons);
 		toggleBtn.setAttribute('aria-pressed', String(isEnabled));
 		toggleBtn.setAttribute('aria-label', isEnabled ? 'KB Preview: On' : 'KB Preview: Off');
 	}
@@ -715,12 +739,94 @@ export default class KBConverterPlugin extends Plugin {
 		return null;
 	}
 
+	/**
+	 * Draw a context-menu item's icon. The menu item is given its Obsidian icon
+	 * through the public API either way; with the Nerd Font setting on, the glyph is
+	 * drawn into the element that icon landed in. That element is not part of the
+	 * public API, so a version of Obsidian that does not expose it simply keeps the
+	 * Obsidian icon.
+	 */
+	private setMenuIcon(item: MenuItem, def: IconDef): void {
+		item.setIcon(def.lucide[0]);
+		if (!this.settings.nerdFontIcons) {
+			return;
+		}
+		const iconEl = (item as unknown as { iconEl?: HTMLElement }).iconEl;
+		if (iconEl) {
+			drawIcon(iconEl, def, true);
+		}
+	}
+
+	/**
+	 * Redraw every icon the plugin has already drawn, after the Nerd Font setting
+	 * changes. Context-menu items are built fresh each time a menu opens, so they
+	 * need nothing here.
+	 */
+	refreshIcons(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType(DOCX_VIEW_TYPE)) {
+			const view = leaf.view;
+			if (view instanceof DocxView) {
+				view.refreshIcons();
+			}
+		}
+		for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
+			const view = leaf.view;
+			if (!(view instanceof MarkdownView) || !view.file) {
+				continue;
+			}
+			const toggle = view.containerEl.querySelector('.kbc-preview-toggle');
+			if (toggle) {
+				this.updateToggleState(toggle as HTMLElement, view.file.path);
+			}
+		}
+	}
+
 	async loadSettings() {
 		// structuredClone is load-bearing: Object.assign copies one level only, so
 		// sharing DEFAULT_SETTINGS would hand out its nested objects by reference and
 		// every settings edit would mutate the exported constant, which also made
 		// reset-to-defaults restore the mutated values. Do not simplify this away.
-		this.settings = Object.assign(structuredClone(DEFAULT_SETTINGS), await this.loadData());
+		//
+		// The merge is recursive for the same reason it is a clone. A one-level
+		// Object.assign replaces a whole nested object with the stored one, so a
+		// setting added inside importSettings after that vault last saved comes back
+		// undefined rather than defaulted. Vault-Test was in exactly that state on
+		// 2026-11-25: its stored importSettings predated templateBasePath and
+		// templateNames, which left template auto-apply reading undefined paths.
+		this.settings = mergeDefaults(structuredClone(DEFAULT_SETTINGS), await this.loadData()) as KBConverterSettings;
+
+		// Legacy key: templatePaths held three full vault paths before the folder and
+		// the filenames were separated. Carry it over rather than silently dropping
+		// the user's templates, then forget it.
+		const stored = this.settings.importSettings as ImportSettings & { templatePaths?: Record<string, string> };
+		if (stored.templatePaths) {
+			const paths = stored.templatePaths;
+			const folders = new Set<string>();
+			for (const key of ['howto', 'procedure', 'runbook'] as const) {
+				const full = paths[key];
+				if (!full) {
+					continue;
+				}
+				const cut = full.lastIndexOf('/');
+				folders.add(cut === -1 ? '' : full.slice(0, cut));
+				stored.templateNames[key] = cut === -1 ? full : full.slice(cut + 1);
+			}
+			if (folders.size === 1) {
+				stored.templateBasePath = [...folders][0];
+			}
+			delete stored.templatePaths;
+			this.logger?.info('Migrated importSettings.templatePaths to templateBasePath plus templateNames');
+			await this.saveData(this.settings);
+		}
+
+		// The source callout type was a free text box until 2026-11-25, so a vault can
+		// hold a type the exporter has no style for. Anything outside the closed set
+		// becomes the default rather than being written into a note.
+		const calloutType = this.settings.importSettings.sourceCalloutType;
+		if (!SOURCE_CALLOUT_TYPES.includes(calloutType as SourceCalloutType)) {
+			this.logger?.info(`Unknown source callout type "${calloutType}" replaced with "note"`);
+			this.settings.importSettings.sourceCalloutType = 'note';
+		}
 	}
 
 	/**
@@ -748,9 +854,9 @@ export default class KBConverterPlugin extends Plugin {
 			return true;
 		}
 		return this.confirmDanger(
-			'Overwrite existing file?',
-			`"${path}" already exists and will be replaced. This cannot be undone.`,
-			'Overwrite'
+			'Replace existing file?',
+			`"${path}" already exists. Its current contents are lost and replaced by this export. This cannot be undone.`,
+			'Replace'
 		);
 	}
 
@@ -912,13 +1018,20 @@ export default class KBConverterPlugin extends Plugin {
 			const result = await converter.convert(buffer, basename, imageHandling);
 
 			// Save result
-			await this.saveConversionResult(result, basename, outputFolder, progress);
+			const mdPath = await this.saveConversionResult(result, basename, outputFolder, progress);
 
-			// Delete source if enabled, always behind a confirmation
-			if (this.settings.importSettings.deleteSourceAfterConversion) {
+			// Delete source if enabled, always behind a confirmation. Nothing is
+			// offered when the import was cancelled: there would be no converted note
+			// for the source to have been replaced by.
+			if (mdPath && this.settings.importSettings.deleteSourceAfterConversion) {
+				const kept = result.images.length === 1
+					? `The converted note "${mdPath}" and its one extracted image are kept.`
+					: result.images.length > 0
+						? `The converted note "${mdPath}" and its ${result.images.length} extracted images are kept.`
+						: `The converted note "${mdPath}" is kept.`;
 				const approved = await this.confirmDanger(
 					'Delete the original DOCX?',
-					`"${file.path}" will be permanently deleted from the vault. This cannot be undone.`,
+					`Permanently delete "${file.path}" from the vault. ${kept} This cannot be undone.`,
 					'Delete'
 				);
 				if (approved) {
@@ -939,7 +1052,7 @@ export default class KBConverterPlugin extends Plugin {
 	/**
 	 * Compute the assets folder path based on settings
 	 */
-	private computeAssetsFolder(basename: string, outputFolder: string): string {
+	computeAssetsFolder(basename: string, outputFolder: string): string {
 		const importSettings = this.settings.importSettings;
 
 		let assetsFolder: string;
@@ -977,7 +1090,7 @@ export default class KBConverterPlugin extends Plugin {
 	/**
 	 * Format an image link based on settings
 	 */
-	private formatImageLink(filename: string, assetsFolder: string, outputFolder: string): string {
+	formatImageLink(filename: string, assetsFolder: string, outputFolder: string): string {
 		const importSettings = this.settings.importSettings;
 
 		switch (importSettings.imageLinkFormat) {
@@ -1013,12 +1126,17 @@ export default class KBConverterPlugin extends Plugin {
 	/**
 	 * Save conversion result (markdown + images) to vault
 	 */
+	/**
+	 * Write the converted note and its images. Resolves to the markdown path, or
+	 * null when nothing was written, which is what the caller needs before it offers
+	 * to delete the source DOCX.
+	 */
 	async saveConversionResult(
 		result: { markdown: string; images: Array<{ filename: string; data: ArrayBuffer; contentType: string }> },
 		basename: string,
 		outputFolder: string,
 		progress?: ProgressNotice
-	) {
+	): Promise<string | null> {
 		this.logger.info(`Saving conversion result for ${basename}`);
 
 		// Confirm overwrite up front, before any images are written
@@ -1027,7 +1145,7 @@ export default class KBConverterPlugin extends Plugin {
 		);
 		if (!await this.confirmOverwrite(mdPath)) {
 			progress?.finish('Import cancelled');
-			return;
+			return null;
 		}
 
 		// Compute assets folder based on settings
@@ -1114,6 +1232,8 @@ export default class KBConverterPlugin extends Plugin {
 
 		// Check if Templater is available and trigger it
 		await this.triggerTemplater(mdPath);
+
+		return mdPath;
 	}
 
 	/**
@@ -1140,7 +1260,7 @@ export default class KBConverterPlugin extends Plugin {
 	/**
 	 * Create source callout for imported document
 	 */
-	private createSourceCallout(
+	createSourceCallout(
 		basename: string,
 		outputFolder: string,
 		imageInfo: { count: number; path: string } | null
